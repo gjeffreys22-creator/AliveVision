@@ -76,5 +76,6 @@ class MeshResampling(desc.AVCommandLineNode):
             label="Mesh",
             description="Output mesh in the OBJ file format.",
             value="{nodeCacheFolder}/mesh.obj",
+            semantic="3d",
         ),
     ]
