@@ -11,7 +11,7 @@
 #include <aliceVision/depthMap_sycl/DepthMapParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmParams.hpp>
 #include <aliceVision/depthMap_sycl/RefineParams.hpp>
-#include <aliceVision/depthMap_sycl/computeOnMultiGPUs.hpp>
+#include <aliceVision/depthMap_sycl/computeOnMultiDevices.hpp>
 #include <aliceVision/depthMap_sycl/Tile.hpp>
 
 #include <vector>

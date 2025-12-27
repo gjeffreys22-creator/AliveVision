@@ -7,7 +7,7 @@
 #pragma once
 
 #include <aliceVision/mvsUtils/MultiViewParams.hpp>
-#include <aliceVision/depthMap_sycl/computeOnMultiGPUs.hpp>
+#include <aliceVision/depthMap_sycl/computeOnMultiDevices.hpp>
 
 #include <vector>
 
