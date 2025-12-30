@@ -92,7 +92,7 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim
  * @param[in] roi the 2d region of interest
  */
 void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                 const CudaHostMemoryHeap<float2, 2>& in_depthSimMapSgmUpscale_hmh,
+                                 const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
                                  const RefineParams& refineParams,
@@ -128,7 +128,7 @@ void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSim, 3>& in_
  * @param[in] roi the 2d region of interest
  */
 void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                          const CudaHostMemoryHeap<float2, 2>& in_depthSimMapSgmUpscale_hmh,
+                                          const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
                                           const RefineParams& refineParams,

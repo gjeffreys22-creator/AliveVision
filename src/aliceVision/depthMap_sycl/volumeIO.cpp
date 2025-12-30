@@ -246,7 +246,7 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim
 }
 
 void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                 const CudaHostMemoryHeap<float2, 2>& in_depthSimMapSgmUpscale_hmh,
+                                 const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
                                  const RefineParams& refineParams,
@@ -273,7 +273,7 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_vol
             const int y = roi.y.begin + (double(vy) * refineParams.scale * refineParams.stepXY);
             const Point2d pix(x, y);
 
-            const float2 depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
+            const sycl::vec<float, 2> depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
 
             if (depthPixSizeMap.x < 0.0f)  // original depth invalid or masked
                 continue;
@@ -376,7 +376,7 @@ void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSim, 3>& in_
 }
 
 void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                          const CudaHostMemoryHeap<float2, 2>& in_depthSimMapSgmUpscale_hmh,
+                                          const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
                                           const RefineParams& refineParams,
@@ -412,7 +412,7 @@ void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSimRefine, 3
         const double y = roi.y.begin + (vy * refineParams.scale * refineParams.stepXY);
         const Point2d pix(x, y);
 
-        const float2 depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
+        const sycl::vec<float, 2> depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
 
         if (depthPixSizeMap.x < 0.0f)  // middle depth (SGM) invalid or masked
             continue;
