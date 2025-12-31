@@ -25,7 +25,7 @@
 namespace aliceVision {
 namespace depthMap {
 
-void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilaritySamplesCSV(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                                 const std::vector<float>& in_depths,
                                 const std::string& name,
                                 const SgmParams& sgmParams,
@@ -85,7 +85,7 @@ void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_
         file << ss.str();
 }
 
-void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
+void exportSimilaritySamplesCSV(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
                                 const std::string& name,
                                 const RefineParams& refineParams,
                                 const std::string& filepath,
@@ -145,7 +145,7 @@ void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSimRefine, 3>& in_volu
         file << ss.str();
 }
 
-void exportSimilarityVolume(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilarityVolume(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                             const std::vector<float>& in_depths,
                             const mvsUtils::MultiViewParams& mp,
                             int camIndex,
@@ -193,7 +193,7 @@ void exportSimilarityVolume(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
     sfmDataIO::save(pointCloud, filepath, sfmDataIO::ESfMData::STRUCTURE);
 }
 
-void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                                  const std::vector<float>& in_depths,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
@@ -245,8 +245,8 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim
     sfmDataIO::save(pointCloud, filepath, sfmDataIO::ESfMData::STRUCTURE);
 }
 
-void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                 const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
+                                 const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
                                  const RefineParams& refineParams,
@@ -303,7 +303,7 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_vol
     sfmDataIO::save(pointCloud, filepath, sfmDataIO::ESfMData::STRUCTURE);
 }
 
-void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                                           const std::vector<float>& in_depths,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
@@ -375,8 +375,8 @@ void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSim, 3>& in_
     sfmDataIO::save(pointCloud, filepath, sfmDataIO::ESfMData::STRUCTURE);
 }
 
-void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                          const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
+                                          const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
                                           const RefineParams& refineParams,
@@ -450,7 +450,7 @@ inline unsigned char float_to_uchar(float v)
 
 inline rgb float4_to_rgb(const float4& v) { return {float_to_uchar(v.x), float_to_uchar(v.y), float_to_uchar(v.z)}; }
 
-void exportColorVolume(const CudaHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
+void exportColorVolume(const SyclHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
                        const std::vector<float>& in_depths,
                        int startDepth,
                        int nbDepths,

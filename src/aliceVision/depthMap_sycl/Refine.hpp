@@ -41,7 +41,7 @@ class Refine
     ~Refine() = default;
 
     // final depth/similarity map getter
-    inline const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthSimMap() const { return _optimizedDepthSimMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthSimMap() const { return _optimizedDepthSimMap_dmp; }
 
     /**
      * @brief Get memory consumpyion in device memory.
@@ -62,8 +62,8 @@ class Refine
      * @param[in] in_sgmNormalMap_dmp the SGM result normal map in device memory (or empty)
      */
     void refineRc(const Tile& tile,
-                  const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
-                  const CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp);
+                  const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
+                  const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp);
 
   private:
     // private methods
@@ -86,7 +86,7 @@ class Refine
      * @param[in] in_depthSimMap_dmp the input depth/sim map in device memory
      * @param[in] name the export filename
      */
-    void computeAndWriteNormalMap(const Tile& tile, const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name = "");
+    void computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name = "");
 
     /**
      * @brief Export volume cross alembic file and 9 points csv file.
@@ -103,14 +103,14 @@ class Refine
 
     // private members in device memory
 
-    CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2> _sgmDepthPixSizeMap_dmp;    //< rc upscaled SGM depth/pixSize map
-    CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2> _refinedDepthSimMap_dmp;    //< rc refined and fused depth/sim map
-    CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2> _optimizedDepthSimMap_dmp;  //< rc optimized depth/sim map
-    CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2> _sgmNormalMap_dmp;          //< rc upscaled SGM normal map (for experimentation purposes)
-    CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2> _normalMap_dmp;             //< rc normal map (for debug / intermediate results purposes)
-    CudaDeviceMemoryPitched<TSimRefine, 3> _volumeRefineSim_dmp;   //< rc refine similarity volume
-    CudaDeviceMemoryPitched<float, 2> _optTmpDepthMap_dmp;         //< for color optimization: temporary depth map buffer
-    CudaDeviceMemoryPitched<float, 2> _optImgVariance_dmp;         //< for color optimization: image variance buffer
+    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _sgmDepthPixSizeMap_dmp;    //< rc upscaled SGM depth/pixSize map
+    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _refinedDepthSimMap_dmp;    //< rc refined and fused depth/sim map
+    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _optimizedDepthSimMap_dmp;  //< rc optimized depth/sim map
+    SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2> _sgmNormalMap_dmp;          //< rc upscaled SGM normal map (for experimentation purposes)
+    SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2> _normalMap_dmp;             //< rc normal map (for debug / intermediate results purposes)
+    SyclDeviceMemoryPitched<TSimRefine, 3> _volumeRefineSim_dmp;   //< rc refine similarity volume
+    SyclDeviceMemoryPitched<float, 2> _optTmpDepthMap_dmp;         //< for color optimization: temporary depth map buffer
+    SyclDeviceMemoryPitched<float, 2> _optImgVariance_dmp;         //< for color optimization: image variance buffer
     cudaStream_t _stream;                                          //< stream for gpu execution
 };
 

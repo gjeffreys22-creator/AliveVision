@@ -22,7 +22,7 @@ namespace depthMap {
 
 void copyFloat2Map(image::Image<float>& out_mapX,
                    image::Image<float>& out_mapY,
-                   const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_map_hmh,
+                   const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_map_hmh,
                    const ROI& roi,
                    int downscale)
 {
@@ -48,12 +48,12 @@ void copyFloat2Map(image::Image<float>& out_mapX,
 
 void copyFloat2Map(image::Image<float>& out_mapX,
                    image::Image<float>& out_mapY,
-                   const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_map_dmp,
+                   const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_map_dmp,
                    const ROI& roi,
                    int downscale)
 {
     // copy sycl::vec<float, 2> map from device pitched memory to host memory
-    CudaHostMemoryHeap<sycl::vec<float, 2>, 2> map_hmh(in_map_dmp.getSize());
+    SyclHostMemoryHeap<sycl::vec<float, 2>, 2> map_hmh(in_map_dmp.getSize());
     map_hmh.copyFrom(in_map_dmp);
 
     copyFloat2Map(out_mapX, out_mapY, map_hmh, roi, downscale);
@@ -63,7 +63,7 @@ void writeFloat2Map(int rc,
                     const mvsUtils::MultiViewParams& mp,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
-                    const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_map_hmh,
+                    const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_map_hmh,
                     const mvsUtils::EFileType fileTypeX,
                     const mvsUtils::EFileType fileTypeY,
                     int scale,
@@ -86,7 +86,7 @@ void writeFloat2Map(int rc,
                     const mvsUtils::MultiViewParams& mp,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
-                    const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_map_dmp,
+                    const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_map_dmp,
                     const mvsUtils::EFileType fileTypeX,
                     const mvsUtils::EFileType fileTypeY,
                     int scale,
@@ -109,7 +109,7 @@ void writeFloat3Map(int rc,
                     const mvsUtils::MultiViewParams& mp,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
-                    const CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_map_dmp,
+                    const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_map_dmp,
                     const mvsUtils::EFileType fileType,
                     int scale,
                     int step,
@@ -120,7 +120,7 @@ void writeFloat3Map(int rc,
     const int height = int(downscaledROI.height());
 
     // copy map from device pitched memory to host memory
-    CudaHostMemoryHeap<sycl::vec<float, 3>, 2> map_hmh(in_map_dmp.getSize());
+    SyclHostMemoryHeap<sycl::vec<float, 3>, 2> map_hmh(in_map_dmp.getSize());
     map_hmh.copyFrom(in_map_dmp);
 
     // copy map from host memory to an Image
@@ -142,12 +142,12 @@ void writeFloat3Map(int rc,
     mvsUtils::writeMap(rc, mp, fileType, tileParams, roi, map, scale, step, (name.empty()) ? "" : "_" + name);
 }
 
-void writeDeviceImage(const CudaDeviceMemoryPitched<CudaRGBA, 2>& in_img_dmp, const std::string& path)
+void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGBA, 2>& in_img_dmp, const std::string& path)
 {
     const CudaSize<2>& imgSize = in_img_dmp.getSize();
 
     // copy image from device pitched memory to host memory
-    CudaHostMemoryHeap<CudaRGBA, 2> img_hmh(imgSize);
+    SyclHostMemoryHeap<SyclRGBA, 2> img_hmh(imgSize);
     img_hmh.copyFrom(in_img_dmp);
 
     // copy image from host memory to an Image
@@ -157,7 +157,7 @@ void writeDeviceImage(const CudaDeviceMemoryPitched<CudaRGBA, 2>& in_img_dmp, co
     {
         for (size_t y = 0; y < imgSize.y(); ++y)
         {
-            const CudaRGBA& rgba_hmh = img_hmh(x, y);
+            const SyclRGBA& rgba_hmh = img_hmh(x, y);
             image::RGBfColor& rgb = img(int(y), int(x));
             rgb.r() = rgba_hmh.x;
             rgb.g() = rgba_hmh.y;
@@ -174,7 +174,7 @@ void writeNormalMap(int rc,
                     const mvsUtils::MultiViewParams& mp,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
-                    const CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_normalMap_dmp,
+                    const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_normalMap_dmp,
                     int scale,
                     int step,
                     const std::string& name)
@@ -186,7 +186,7 @@ void writeNormalMapFiltered(int rc,
                             const mvsUtils::MultiViewParams& mp,
                             const mvsUtils::TileParams& tileParams,
                             const ROI& roi,
-                            const CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_normalMap_dmp,
+                            const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_normalMap_dmp,
                             int scale,
                             int step,
                             const std::string& name)
@@ -198,7 +198,7 @@ void writeDepthThicknessMap(int rc,
                             const mvsUtils::MultiViewParams& mp,
                             const mvsUtils::TileParams& tileParams,
                             const ROI& roi,
-                            const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthThicknessMap_dmp,
+                            const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthThicknessMap_dmp,
                             int scale,
                             int step,
                             const std::string& name)
@@ -213,7 +213,7 @@ void writeDepthPixSizeMap(int rc,
                           const mvsUtils::MultiViewParams& mp,
                           const mvsUtils::TileParams& tileParams,
                           const ROI& roi,
-                          const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthPixSize_dmp,
+                          const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthPixSize_dmp,
                           int scale,
                           int step,
                           const std::string& name)
@@ -228,7 +228,7 @@ void writeDepthSimMap(int rc,
                       const mvsUtils::MultiViewParams& mp,
                       const mvsUtils::TileParams& tileParams,
                       const ROI& roi,
-                      const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp,
+                      const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp,
                       int scale,
                       int step,
                       const std::string& name)
@@ -243,7 +243,7 @@ void writeDepthSimMapFromTileList(int rc,
                                   const mvsUtils::MultiViewParams& mp,
                                   const mvsUtils::TileParams& tileParams,
                                   const std::vector<ROI>& tileRoiList,
-                                  const std::vector<CudaHostMemoryHeap<sycl::vec<float, 2>, 2>>& in_depthSimMapTiles_hmh,
+                                  const std::vector<SyclHostMemoryHeap<sycl::vec<float, 2>, 2>>& in_depthSimMapTiles_hmh,
                                   int scale,
                                   int step,
                                   const std::string& name)
@@ -284,7 +284,7 @@ void writeDepthSimMapFromTileList(int rc,
     mvsUtils::writeMap(rc, mp, mvsUtils::EFileType::simMap, simMap, scale, step, customSuffix);      // write the merged similarity map
 }
 
-void resetDepthSimMap(CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& inout_depthSimMap_hmh, float depth, float sim)
+void resetDepthSimMap(SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& inout_depthSimMap_hmh, float depth, float sim)
 {
     const CudaSize<2>& depthSimMapSize = inout_depthSimMap_hmh.getSize();
 

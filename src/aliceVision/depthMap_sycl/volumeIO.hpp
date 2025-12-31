@@ -24,7 +24,7 @@ namespace depthMap {
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilaritySamplesCSV(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                                 const std::vector<float>& in_depths,
                                 const std::string& name,
                                 const SgmParams& sgmParams,
@@ -39,7 +39,7 @@ void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
+void exportSimilaritySamplesCSV(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
                                 const std::string& name,
                                 const RefineParams& refineParams,
                                 const std::string& filepath,
@@ -55,7 +55,7 @@ void exportSimilaritySamplesCSV(const CudaHostMemoryHeap<TSimRefine, 3>& in_volu
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilarityVolume(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilarityVolume(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                             const std::vector<float>& in_depths,
                             const mvsUtils::MultiViewParams& mp,
                             int camIndex,
@@ -73,7 +73,7 @@ void exportSimilarityVolume(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                                  const std::vector<float>& in_depths,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
@@ -91,8 +91,8 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                 const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
+                                 const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
                                  const RefineParams& refineParams,
@@ -109,7 +109,7 @@ void exportSimilarityVolumeCross(const CudaHostMemoryHeap<TSimRefine, 3>& in_vol
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
+void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
                                           const std::vector<float>& in_depths,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
@@ -127,8 +127,8 @@ void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSim, 3>& in_
  * @param[in] filepath the export filepath
  * @param[in] roi the 2d region of interest
  */
-void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                          const CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
+                                          const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
                                           const RefineParams& refineParams,
@@ -138,7 +138,7 @@ void exportSimilarityVolumeTopographicCut(const CudaHostMemoryHeap<TSimRefine, 3
 /**
  * @brief Export the given similarity volume to an Alembic file.
  */
-void exportColorVolume(const CudaHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
+void exportColorVolume(const SyclHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
                        const std::vector<float>& in_depths,
                        int startDepth,
                        int nbDepths,

@@ -57,7 +57,7 @@ int DepthMapEstimator::getNbSimultaneousTiles() const
     // mipmap image should not exceed (1.5 * max_width) * max_height
     // TODO: special case first mipmap level != 1
     const double mipmapCostMB =
-      ((_mp.getMaxImageWidth() * 1.5) * _mp.getMaxImageHeight() * sizeof(CudaRGBA)) / (1024.0 * 1024.0);  // process downscale apply
+      ((_mp.getMaxImageWidth() * 1.5) * _mp.getMaxImageHeight() * sizeof(SyclRGBA)) / (1024.0 * 1024.0);  // process downscale apply
 
     // cameras cost per R camera computation
     // Rc mipmap + Tcs mipmaps
@@ -291,7 +291,7 @@ void DepthMapEstimator::compute(int cudaDeviceId, const std::vector<int>& cams)
     }
 
     // allocate final deth/similarity map tile list in host memory
-    std::vector<std::vector<CudaHostMemoryHeap<sycl::vec<float, 2>, 2>>> depthSimMapTilePerCam(nbRcPerBatch);
+    std::vector<std::vector<SyclHostMemoryHeap<sycl::vec<float, 2>, 2>>> depthSimMapTilePerCam(nbRcPerBatch);
     std::vector<std::vector<std::pair<float, float>>> depthMinMaxTilePerCam(nbRcPerBatch);
 
     for (int i = 0; i < nbRcPerBatch; ++i)
@@ -379,7 +379,7 @@ void DepthMapEstimator::compute(int cudaDeviceId, const std::vector<int>& cams)
                 continue;
 
             // get tile result depth/similarity map in host memory
-            CudaHostMemoryHeap<sycl::vec<float, 2>, 2>& tileDepthSimMap_hmh = depthSimMapTilePerCam.at(batchCamIndex).at(tile.id);
+            SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& tileDepthSimMap_hmh = depthSimMapTilePerCam.at(batchCamIndex).at(tile.id);
 
             // check T cameras
             if (tile.sgmTCams.empty() || (_depthMapParams.useRefine && tile.refineTCams.empty()))  // no T camera found

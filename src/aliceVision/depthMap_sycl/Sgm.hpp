@@ -50,13 +50,13 @@ class Sgm
     ~Sgm() = default;
 
     // final depth/thickness map getter
-    inline const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthThicknessMap() const { return _depthThicknessMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthThicknessMap() const { return _depthThicknessMap_dmp; }
 
     // final depth/similarity map getter (optional: could be empty)
-    inline const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthSimMap() const { return _depthSimMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthSimMap() const { return _depthSimMap_dmp; }
 
     // final normal map getter (optional: could be empty)
-    inline const CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2>& getDeviceNormalMap() const { return _normalMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& getDeviceNormalMap() const { return _normalMap_dmp; }
 
     /**
      * @brief Get memory consumpyion in device memory.
@@ -121,7 +121,7 @@ class Sgm
      */
     void exportVolumeInformation(const Tile& tile,
                                  const SgmDepthList& tileDepthList,
-                                 const CudaDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
+                                 const SyclDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
                                  const std::string& name) const;
 
     // private members
@@ -134,16 +134,16 @@ class Sgm
 
     // private members in device memory
 
-    CudaHostMemoryHeap<float, 2> _depths_hmh;                   //< rc depth data host memory
-    CudaDeviceMemoryPitched<float, 2> _depths_dmp;              //< rc depth data device memory
-    CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2> _depthThicknessMap_dmp;  //< rc result depth thickness map
-    CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2> _depthSimMap_dmp;        //< rc result depth/sim map
-    CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2> _normalMap_dmp;          //< rc normal map
-    CudaDeviceMemoryPitched<TSim, 3> _volumeBestSim_dmp;        //< rc best similarity volume
-    CudaDeviceMemoryPitched<TSim, 3> _volumeSecBestSim_dmp;     //< rc second best similarity volume
-    CudaDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccA_dmp;   //< for optimization: volume accumulation slice A
-    CudaDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccB_dmp;   //< for optimization: volume accumulation slice B
-    CudaDeviceMemoryPitched<TSimAcc, 2> _volumeAxisAcc_dmp;     //< for optimization: volume accumulation axis
+    SyclHostMemoryHeap<float, 2> _depths_hmh;                   //< rc depth data host memory
+    SyclDeviceMemoryPitched<float, 2> _depths_dmp;              //< rc depth data device memory
+    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _depthThicknessMap_dmp;  //< rc result depth thickness map
+    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _depthSimMap_dmp;        //< rc result depth/sim map
+    SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2> _normalMap_dmp;          //< rc normal map
+    SyclDeviceMemoryPitched<TSim, 3> _volumeBestSim_dmp;        //< rc best similarity volume
+    SyclDeviceMemoryPitched<TSim, 3> _volumeSecBestSim_dmp;     //< rc second best similarity volume
+    SyclDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccA_dmp;   //< for optimization: volume accumulation slice A
+    SyclDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccB_dmp;   //< for optimization: volume accumulation slice B
+    SyclDeviceMemoryPitched<TSimAcc, 2> _volumeAxisAcc_dmp;     //< for optimization: volume accumulation axis
     cudaStream_t _stream;                                       //< stream for gpu execution
 };
 

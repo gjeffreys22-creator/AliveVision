@@ -92,8 +92,8 @@ double Refine::getDeviceMemoryConsumptionUnpadded() const
 }
 
 void Refine::refineRc(const Tile& tile,
-                      const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
-                      const CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp)
+                      const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
+                      const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp)
 {
     const IndexT viewId = _mp.getViewId(tile.rc);
 
@@ -268,7 +268,7 @@ void Refine::optimizeDepthSimMap(const Tile& tile)
     ALICEVISION_LOG_INFO(tile << "Color optimize depth/sim map done.");
 }
 
-void Refine::computeAndWriteNormalMap(const Tile& tile, const CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name)
+void Refine::computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name)
 {
     // downscale the region of interest
     const ROI downscaledRoi = downscaleROI(tile.roi, _refineParams.scale * _refineParams.stepXY);
@@ -304,11 +304,11 @@ void Refine::exportVolumeInformation(const Tile& tile, const std::string& name) 
     }
 
     // copy device similarity volume to host memory
-    CudaHostMemoryHeap<TSimRefine, 3> volumeSim_hmh(_volumeRefineSim_dmp.getSize());
+    SyclHostMemoryHeap<TSimRefine, 3> volumeSim_hmh(_volumeRefineSim_dmp.getSize());
     volumeSim_hmh.copyFrom(_volumeRefineSim_dmp);
 
     // copy device SGM upscale depth/sim map to host memory
-    CudaHostMemoryHeap<sycl::vec<float, 2>, 2> depthPixSizeMapSgmUpscale_hmh(_sgmDepthPixSizeMap_dmp.getSize());
+    SyclHostMemoryHeap<sycl::vec<float, 2>, 2> depthPixSizeMapSgmUpscale_hmh(_sgmDepthPixSizeMap_dmp.getSize());
     depthPixSizeMapSgmUpscale_hmh.copyFrom(_sgmDepthPixSizeMap_dmp);
 
     if (_refineParams.exportIntermediateCrossVolumes)

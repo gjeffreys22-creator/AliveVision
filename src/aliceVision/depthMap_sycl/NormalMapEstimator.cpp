@@ -67,9 +67,9 @@ void NormalMapEstimator::compute(int cudaDeviceId, const std::vector<int>& cams)
             // copy input depth map into depth/sim map in device memory
             // note: we don't need similarity for normal map computation
             //       we use depth/sim map in order to avoid code duplication
-            CudaDeviceMemoryPitched<sycl::vec<float, 2>, 2> in_depthSimMap_dmp({size_t(width), size_t(height)});
+            SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> in_depthSimMap_dmp({size_t(width), size_t(height)});
             {
-                CudaHostMemoryHeap<sycl::vec<float, 2>, 2> in_depthSimMap_hmh(in_depthSimMap_dmp.getSize());
+                SyclHostMemoryHeap<sycl::vec<float, 2>, 2> in_depthSimMap_hmh(in_depthSimMap_dmp.getSize());
 
                 for (int x = 0; x < width; ++x)
                     for (int y = 0; y < height; ++y)
@@ -79,7 +79,7 @@ void NormalMapEstimator::compute(int cudaDeviceId, const std::vector<int>& cams)
             }
 
             // allocate normal map buffer in device memory
-            CudaDeviceMemoryPitched<sycl::vec<float, 3>, 2> out_normalMap_dmp(in_depthSimMap_dmp.getSize());
+            SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2> out_normalMap_dmp(in_depthSimMap_dmp.getSize());
 
             // compute normal map
             cuda_depthSimMapComputeNormal(out_normalMap_dmp, in_depthSimMap_dmp, rcDeviceCameraParamsId, 1 /*step*/, roi, 0 /*stream*/);

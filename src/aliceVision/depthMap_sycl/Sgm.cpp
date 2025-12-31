@@ -322,7 +322,7 @@ void Sgm::retrieveBestDepth(const Tile& tile, const SgmDepthList& tileDepthList)
 
 void Sgm::exportVolumeInformation(const Tile& tile,
                                   const SgmDepthList& tileDepthList,
-                                  const CudaDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
+                                  const SyclDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
                                   const std::string& name) const
 {
     if (!_sgmParams.exportIntermediateVolumes && !_sgmParams.exportIntermediateCrossVolumes && !_sgmParams.exportIntermediateVolume9pCsv)
@@ -342,7 +342,7 @@ void Sgm::exportVolumeInformation(const Tile& tile,
     }
 
     // copy device similarity volume to host memory
-    CudaHostMemoryHeap<TSim, 3> volumeSim_hmh(in_volume_dmp.getSize());
+    SyclHostMemoryHeap<TSim, 3> volumeSim_hmh(in_volume_dmp.getSize());
     volumeSim_hmh.copyFrom(in_volume_dmp);
 
     if (_sgmParams.exportIntermediateVolumes)
