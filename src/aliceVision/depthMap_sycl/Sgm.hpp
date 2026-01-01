@@ -13,6 +13,8 @@
 #include <aliceVision/depthMap_sycl/RefineParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmDepthList.hpp>
+#include <aliceVision/depthMap_sycl/sycl/memory.hpp>
+#include <aliceVision/depthMap_sycl/sycl/planeSweeping/similarity.hpp>
 
 #include <vector>
 #include <string>
@@ -41,7 +43,7 @@ class Sgm
         const SgmParams& sgmParams,
         bool computeDepthSimMap,
         bool computeNormalMap,
-        cudaStream_t stream);
+        sycl::queue queue);
 
     // no default constructor
     Sgm() = delete;
@@ -75,7 +77,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    void sgmRc(const Tile& tile, const SgmDepthList& tileDepthList);
+    sycl::event sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Smooth SGM result thickness map
@@ -83,7 +85,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] refineParams the Refine parameters
      */
-    void smoothThicknessMap(const Tile& tile, const RefineParams& refineParams);
+    sycl::event smoothThicknessMap(const Tile& tile, const RefineParams& refineParams, sycl::event prerequisite = sycl::event());
 
   private:
     // private methods
@@ -93,7 +95,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    void computeSimilarityVolumes(const Tile& tile, const SgmDepthList& tileDepthList);
+    sycl::event computeSimilarityVolumes(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Optimize the given similarity volume.
@@ -102,7 +104,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    void optimizeSimilarityVolume(const Tile& tile, const SgmDepthList& tileDepthList);
+    sycl::event optimizeSimilarityVolume(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Retrieve the best depths in the given similarity volume.
@@ -110,7 +112,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    void retrieveBestDepth(const Tile& tile, const SgmDepthList& tileDepthList);
+    sycl::event retrieveBestDepth(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Export volume alembic files and 9 points csv file.
@@ -144,7 +146,7 @@ class Sgm
     SyclDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccA_dmp;   //< for optimization: volume accumulation slice A
     SyclDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccB_dmp;   //< for optimization: volume accumulation slice B
     SyclDeviceMemoryPitched<TSimAcc, 2> _volumeAxisAcc_dmp;     //< for optimization: volume accumulation axis
-    cudaStream_t _stream;                                       //< stream for gpu execution
+    sycl::queue _queue;                                       //< queue for device execution
 };
 
 }  // namespace depthMap

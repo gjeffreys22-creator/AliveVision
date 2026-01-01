@@ -11,6 +11,8 @@
 #include <aliceVision/mvsUtils/TileParams.hpp>
 #include <aliceVision/depthMap_sycl/Tile.hpp>
 #include <aliceVision/depthMap_sycl/RefineParams.hpp>
+#include <aliceVision/depthMap_sycl/sycl/memory.hpp>
+#include <aliceVision/depthMap_sycl/sycl/planeSweeping/similarity.hpp>
 
 #include <vector>
 #include <string>
@@ -32,7 +34,7 @@ class Refine
      * @param[in] refineParams the Refine parameters
      * @param[in] stream the stream for gpu execution
      */
-    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, cudaStream_t stream);
+    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, sycl::queue queue);
 
     // no default constructor
     Refine() = delete;
@@ -61,9 +63,10 @@ class Refine
      * @param[in] in_sgmDepthThicknessMap_dmp the SGM result depth/thickness map in device memory
      * @param[in] in_sgmNormalMap_dmp the SGM result normal map in device memory (or empty)
      */
-    void refineRc(const Tile& tile,
-                  const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
-                  const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp);
+    sycl::event refineRc(const Tile& tile,
+                         const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
+                         const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp,
+                         sycl::event prerequisite = sycl::event());
 
   private:
     // private methods
@@ -72,13 +75,13 @@ class Refine
      * @brief Refine and fuse the given depth/sim map using volume strategy.
      * @param[in] tile The given tile for Refine computation
      */
-    void refineAndFuseDepthSimMap(const Tile& tile);
+    sycl::event refineAndFuseDepthSimMap(const Tile& tile, sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Optimize the refined depth/sim maps.
      * @param[in] tile The given tile for Refine computation
      */
-    void optimizeDepthSimMap(const Tile& tile);
+    sycl::event optimizeDepthSimMap(const Tile& tile, sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Compute and write the normal map from the input depth/sim map.
@@ -86,7 +89,7 @@ class Refine
      * @param[in] in_depthSimMap_dmp the input depth/sim map in device memory
      * @param[in] name the export filename
      */
-    void computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name = "");
+    sycl::event computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name = "", sycl::event prerequisite = sycl::event());
 
     /**
      * @brief Export volume cross alembic file and 9 points csv file.
@@ -111,7 +114,7 @@ class Refine
     SyclDeviceMemoryPitched<TSimRefine, 3> _volumeRefineSim_dmp;   //< rc refine similarity volume
     SyclDeviceMemoryPitched<float, 2> _optTmpDepthMap_dmp;         //< for color optimization: temporary depth map buffer
     SyclDeviceMemoryPitched<float, 2> _optImgVariance_dmp;         //< for color optimization: image variance buffer
-    cudaStream_t _stream;                                          //< stream for gpu execution
+    sycl::queue _queue;                                            //< queue for device execution
 };
 
 }  // namespace depthMap
