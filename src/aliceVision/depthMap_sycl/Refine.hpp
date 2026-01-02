@@ -66,7 +66,7 @@ class Refine
     sycl::event refineRc(const Tile& tile,
                          const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_sgmDepthThicknessMap_dmp,
                          const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_sgmNormalMap_dmp,
-                         sycl::event prerequisite = sycl::event());
+                         sycl::event prerequisite);
 
   private:
     // private methods
@@ -75,13 +75,13 @@ class Refine
      * @brief Refine and fuse the given depth/sim map using volume strategy.
      * @param[in] tile The given tile for Refine computation
      */
-    sycl::event refineAndFuseDepthSimMap(const Tile& tile, sycl::event prerequisite = sycl::event());
+    sycl::event refineAndFuseDepthSimMap(const Tile& tile, sycl::event prerequisite);
 
     /**
      * @brief Optimize the refined depth/sim maps.
      * @param[in] tile The given tile for Refine computation
      */
-    sycl::event optimizeDepthSimMap(const Tile& tile, sycl::event prerequisite = sycl::event());
+    sycl::event optimizeDepthSimMap(const Tile& tile, sycl::event prerequisite);
 
     /**
      * @brief Compute and write the normal map from the input depth/sim map.
@@ -89,7 +89,7 @@ class Refine
      * @param[in] in_depthSimMap_dmp the input depth/sim map in device memory
      * @param[in] name the export filename
      */
-    sycl::event computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, const std::string& name = "", sycl::event prerequisite = sycl::event());
+    sycl::event computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp, sycl::event prerequisite, const std::string& name = "");
 
     /**
      * @brief Export volume cross alembic file and 9 points csv file.

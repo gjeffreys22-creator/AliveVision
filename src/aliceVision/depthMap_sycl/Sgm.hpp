@@ -77,7 +77,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    sycl::event sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
+    sycl::event sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite);
 
     /**
      * @brief Smooth SGM result thickness map
@@ -85,7 +85,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] refineParams the Refine parameters
      */
-    sycl::event smoothThicknessMap(const Tile& tile, const RefineParams& refineParams, sycl::event prerequisite = sycl::event());
+    sycl::event smoothThicknessMap(const Tile& tile, const RefineParams& refineParams, sycl::event prerequisite);
 
   private:
     // private methods
@@ -95,7 +95,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    sycl::event computeSimilarityVolumes(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
+    sycl::event computeSimilarityVolumes(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite);
 
     /**
      * @brief Optimize the given similarity volume.
@@ -104,7 +104,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    sycl::event optimizeSimilarityVolume(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
+    sycl::event optimizeSimilarityVolume(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite);
 
     /**
      * @brief Retrieve the best depths in the given similarity volume.
@@ -112,7 +112,7 @@ class Sgm
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list
      */
-    sycl::event retrieveBestDepth(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite = sycl::event());
+    sycl::event retrieveBestDepth(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite);
 
     /**
      * @brief Export volume alembic files and 9 points csv file.
