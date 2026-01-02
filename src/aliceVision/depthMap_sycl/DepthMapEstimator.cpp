@@ -16,6 +16,7 @@
 #include <aliceVision/depthMap_sycl/SgmDepthList.hpp>
 #include <aliceVision/depthMap_sycl/Sgm.hpp>
 #include <aliceVision/depthMap_sycl/Refine.hpp>
+#include <aliceVision/depthMap_sycl/sycl/DeviceCache.hpp>
 
 namespace aliceVision {
 namespace depthMap {
