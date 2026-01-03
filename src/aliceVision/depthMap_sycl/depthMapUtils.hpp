@@ -42,7 +42,7 @@ void writeNormalMap(int rc,
                     const mvsUtils::MultiViewParams& mp,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
-                    const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_normalMap_dmp,
+                    const SyclDeviceMemoryPitched<sycl::float3, 2>& in_normalMap_dmp,
                     int scale,
                     int step,
                     const std::string& name = "");
@@ -62,7 +62,7 @@ void writeNormalMapFiltered(int rc,
                             const mvsUtils::MultiViewParams& mp,
                             const mvsUtils::TileParams& tileParams,
                             const ROI& roi,
-                            const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& in_normalMap_dmp,
+                            const SyclDeviceMemoryPitched<sycl::float3, 2>& in_normalMap_dmp,
                             int scale = 1,
                             int step = 1,
                             const std::string& name = "");
@@ -82,7 +82,7 @@ void writeDepthThicknessMap(int rc,
                             const mvsUtils::MultiViewParams& mp,
                             const mvsUtils::TileParams& tileParams,
                             const ROI& roi,
-                            const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthThicknessMap_dmp,
+                            const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthThicknessMap_dmp,
                             int scale,
                             int step,
                             const std::string& name = "");
@@ -102,7 +102,7 @@ void writeDepthPixSizeMap(int rc,
                           const mvsUtils::MultiViewParams& mp,
                           const mvsUtils::TileParams& tileParams,
                           const ROI& roi,
-                          const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthPixSize_dmp,
+                          const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthPixSize_dmp,
                           int scale,
                           int step,
                           const std::string& name = "");
@@ -122,7 +122,7 @@ void writeDepthSimMap(int rc,
                       const mvsUtils::MultiViewParams& mp,
                       const mvsUtils::TileParams& tileParams,
                       const ROI& roi,
-                      const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& in_depthSimMap_dmp,
+                      const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
                       int scale,
                       int step,
                       const std::string& name = "");
@@ -142,7 +142,7 @@ void writeDepthSimMapFromTileList(int rc,
                                   const mvsUtils::MultiViewParams& mp,
                                   const mvsUtils::TileParams& tileParams,
                                   const std::vector<ROI>& tileRoiList,
-                                  const std::vector<SyclHostMemoryHeap<sycl::vec<float, 2>, 2>>& in_depthSimMapTiles_hmh,
+                                  const std::vector<SyclHostMemoryHeap<sycl::float2, 2>>& in_depthSimMapTiles_hmh,
                                   int scale,
                                   int step,
                                   const std::string& name = "");
@@ -153,7 +153,7 @@ void writeDepthSimMapFromTileList(int rc,
  * @param[in] depth the depth reset value
  * @param[in] sim the sim reset value
  */
-void resetDepthSimMap(SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& inout_depthSimMap_hmh, float depth = -1.f, float sim = 1.f);
+void resetDepthSimMap(SyclHostMemoryHeap<sycl::float2, 2>& inout_depthSimMap_hmh, float depth = -1.f, float sim = 1.f);
 
 /**
  * @brief Merge normal map tiles on disk.

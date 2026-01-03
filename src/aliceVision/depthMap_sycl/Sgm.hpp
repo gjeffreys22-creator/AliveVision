@@ -54,13 +54,13 @@ class Sgm
     ~Sgm() = default;
 
     // final depth/thickness map getter
-    inline const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthThicknessMap() const { return _depthThicknessMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::float2, 2>& getDeviceDepthThicknessMap() const { return _depthThicknessMap_dmp; }
 
     // final depth/similarity map getter (optional: could be empty)
-    inline const SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2>& getDeviceDepthSimMap() const { return _depthSimMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::float2, 2>& getDeviceDepthSimMap() const { return _depthSimMap_dmp; }
 
     // final normal map getter (optional: could be empty)
-    inline const SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2>& getDeviceNormalMap() const { return _normalMap_dmp; }
+    inline const SyclDeviceMemoryPitched<sycl::float3, 2>& getDeviceNormalMap() const { return _normalMap_dmp; }
 
     /**
      * @brief Get memory consumpyion in device memory.
@@ -140,9 +140,9 @@ class Sgm
 
     SyclHostMemoryHeap<float, 2> _depths_hmh;                   //< rc depth data host memory
     SyclDeviceMemoryPitched<float, 2> _depths_dmp;              //< rc depth data device memory
-    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _depthThicknessMap_dmp;  //< rc result depth thickness map
-    SyclDeviceMemoryPitched<sycl::vec<float, 2>, 2> _depthSimMap_dmp;        //< rc result depth/sim map
-    SyclDeviceMemoryPitched<sycl::vec<float, 3>, 2> _normalMap_dmp;          //< rc normal map
+    SyclDeviceMemoryPitched<sycl::float2, 2> _depthThicknessMap_dmp;  //< rc result depth thickness map
+    SyclDeviceMemoryPitched<sycl::float2, 2> _depthSimMap_dmp;        //< rc result depth/sim map
+    SyclDeviceMemoryPitched<sycl::float3, 2> _normalMap_dmp;          //< rc normal map
     SyclDeviceMemoryPitched<TSim, 3> _volumeBestSim_dmp;        //< rc best similarity volume
     SyclDeviceMemoryPitched<TSim, 3> _volumeSecBestSim_dmp;     //< rc second best similarity volume
     SyclDeviceMemoryPitched<TSimAcc, 2> _volumeSliceAccA_dmp;   //< for optimization: volume accumulation slice A

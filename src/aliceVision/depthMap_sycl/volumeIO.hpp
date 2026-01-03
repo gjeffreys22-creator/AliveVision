@@ -92,7 +92,7 @@ void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim
  * @param[in] roi the 2d region of interest
  */
 void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                 const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+                                 const SyclHostMemoryHeap<sycl::float2, 2>& in_depthSimMapSgmUpscale_hmh,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
                                  const RefineParams& refineParams,
@@ -128,7 +128,7 @@ void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSim, 3>& in_
  * @param[in] roi the 2d region of interest
  */
 void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                          const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+                                          const SyclHostMemoryHeap<sycl::float2, 2>& in_depthSimMapSgmUpscale_hmh,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
                                           const RefineParams& refineParams,
@@ -138,7 +138,7 @@ void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3
 /**
  * @brief Export the given similarity volume to an Alembic file.
  */
-void exportColorVolume(const SyclHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
+void exportColorVolume(const SyclHostMemoryHeap<sycl::float4, 3>& in_volumeSim_hmh,
                        const std::vector<float>& in_depths,
                        int startDepth,
                        int nbDepths,

@@ -136,7 +136,7 @@ void DepthMapEstimator::compute(sycl::queue queue, const std::vector<int>& cams)
     std::map<uint, Refine> refinePerTile;
 
     // allocate final deth/similarity map tile list in host memory
-    std::vector<std::vector<SyclHostMemoryHeap<sycl::vec<float, 2>, 2>>> depthSimMapTilePerCam(nbRc);
+    std::vector<std::vector<SyclHostMemoryHeap<sycl::float2, 2>>> depthSimMapTilePerCam(nbRc);
     std::vector<std::vector<std::pair<float, float>>> depthMinMaxTilePerCam(nbRc);
 
     for (int i = 0; i < nbRc; ++i)
@@ -182,7 +182,7 @@ void DepthMapEstimator::compute(sycl::queue queue, const std::vector<int>& cams)
                 continue;
 
             // get tile result depth/similarity map in host memory
-            SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& tileDepthSimMap_hmh = depthSimMapTilePerCam.at(tile.rc).at(tile.id);
+            SyclHostMemoryHeap<sycl::float2, 2>& tileDepthSimMap_hmh = depthSimMapTilePerCam.at(tile.rc).at(tile.id);
 
             // check T cameras
             if (tile.sgmTCams.empty() || (_depthMapParams.useRefine && tile.refineTCams.empty()))  // no T camera found

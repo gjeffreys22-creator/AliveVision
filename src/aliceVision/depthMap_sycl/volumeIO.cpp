@@ -246,7 +246,7 @@ void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim
 }
 
 void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                 const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+                                 const SyclHostMemoryHeap<sycl::float2, 2>& in_depthSimMapSgmUpscale_hmh,
                                  const mvsUtils::MultiViewParams& mp,
                                  int camIndex,
                                  const RefineParams& refineParams,
@@ -273,7 +273,7 @@ void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSimRefine, 3>& in_vol
             const int y = roi.y.begin + (double(vy) * refineParams.scale * refineParams.stepXY);
             const Point2d pix(x, y);
 
-            const sycl::vec<float, 2> depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
+            const sycl::float2 depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
 
             if (depthPixSizeMap.x < 0.0f)  // original depth invalid or masked
                 continue;
@@ -376,7 +376,7 @@ void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSim, 3>& in_
 }
 
 void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3>& in_volumeSim_hmh,
-                                          const SyclHostMemoryHeap<sycl::vec<float, 2>, 2>& in_depthSimMapSgmUpscale_hmh,
+                                          const SyclHostMemoryHeap<sycl::float2, 2>& in_depthSimMapSgmUpscale_hmh,
                                           const mvsUtils::MultiViewParams& mp,
                                           int camIndex,
                                           const RefineParams& refineParams,
@@ -412,7 +412,7 @@ void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3
         const double y = roi.y.begin + (vy * refineParams.scale * refineParams.stepXY);
         const Point2d pix(x, y);
 
-        const sycl::vec<float, 2> depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
+        const sycl::float2 depthPixSizeMap = in_depthSimMapSgmUpscale_hmh(vx, vy);
 
         if (depthPixSizeMap.x < 0.0f)  // middle depth (SGM) invalid or masked
             continue;
@@ -448,9 +448,9 @@ inline unsigned char float_to_uchar(float v)
     return out;
 }
 
-inline rgb float4_to_rgb(const float4& v) { return {float_to_uchar(v.x), float_to_uchar(v.y), float_to_uchar(v.z)}; }
+inline rgb sycl::float4_to_rgb(const sycl::float4& v) { return {float_to_uchar(v.x), float_to_uchar(v.y), float_to_uchar(v.z)}; }
 
-void exportColorVolume(const SyclHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
+void exportColorVolume(const SyclHostMemoryHeap<sycl::float4, 3>& in_volumeSim_hmh,
                        const std::vector<float>& in_depths,
                        int startDepth,
                        int nbDepths,
@@ -488,8 +488,8 @@ void exportColorVolume(const SyclHostMemoryHeap<float4, 3>& in_volumeSim_hmh,
                 const Point3d v = (mp.iCamArr[camIndex] * Point2d(x, y)).normalize();
                 const Point3d p = linePlaneIntersect(mp.CArr[camIndex], v, planep, planen);
 
-                float4 colorValue = *get3DBufferAt_h<float4>(in_volumeSim_hmh.getBuffer(), spitch, pitch, vx, vy, vz);
-                const rgb c = float4_to_rgb(colorValue);  // TODO: convert Lab color into sRGB color
+                sycl::float4 colorValue = *get3DBufferAt_h<sycl::float4>(in_volumeSim_hmh.getBuffer(), spitch, pitch, vx, vy, vz);
+                const rgb c = sycl::float4_to_rgb(colorValue);  // TODO: convert Lab color into sRGB color
                 pointCloud.getLandmarks()[landmarkId] =
                   sfmData::Landmark(Vec3(p.x, p.y, p.z), feature::EImageDescriberType::UNKNOWN, image::RGBColor(c.r, c.g, c.b));
 
