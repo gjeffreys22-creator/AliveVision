@@ -315,14 +315,16 @@ template<class Type, unsigned Dim>
 class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
 {
     Type* buffer = nullptr;
+    sycl::queue queue;
 
   public:
     SyclHostMemoryHeap()
       : buffer(nullptr)
     {}
 
-    explicit SyclHostMemoryHeap(const SyclSize<Dim>& size)
-      : buffer(nullptr)
+    explicit SyclHostMemoryHeap(const SyclSize<Dim>& size, sycl::queue queue)
+        : buffer(nullptr),
+          queue(queue)
     {
         allocate(size);
     }
@@ -375,17 +377,17 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
     }
 
   public:
-    bool allocate(const SyclSize<Dim>& size, sycl::queue queue)
+    bool allocate(const SyclSize<Dim>& size)
     {
         this->setSize(size, true);
 
-        buffer = sycl::malloc_host(this->getSize(), queue);
+        buffer = sycl::malloc_host<Type>(this->getUnitsTotal(), queue);
 
         // this is our only way of checking if we have enough memory to allocate
         return !(buffer==nullptr);
     }
 
-    void deallocate(sycl::queue queue)
+    void deallocate()
     {
         if (buffer == nullptr)
             return;
@@ -402,10 +404,12 @@ template<class Type, unsigned Dim>
 class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
 {
     Type* buffer = nullptr;
+    sycl::queue queue;
 
   public:
-    SyclDeviceMemoryPitched()
-      : buffer(nullptr)
+    SyclDeviceMemoryPitched(sycl::queue queue)
+        : buffer(nullptr),
+          queue(queue)
     {}
 
     explicit SyclDeviceMemoryPitched(const SyclSize<Dim>& size) { allocate(size); }
@@ -434,12 +438,14 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     }
 
     // see below with copy() functions
-    sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue queue, sycl::event prerequisite);
-    sycl::event copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::queue queue, sycl::event prerequisite);
+    sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
+    sycl::event copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::event prerequisite);
 
     Type* getBuffer() { return buffer; }
+    sycl::queue getQueue() { return queue; }
 
     const Type* getBuffer() const { return buffer; }
+    const sycl::queue getQueue() const { return queue; }
 
     Type& operator()(size_t x) { return buffer[x]; }
 
@@ -459,16 +465,16 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
         return (Type*)ptr;
     }
 
-    bool allocate(const SyclSize<Dim>& size, sycl::queue queue)
+    bool allocate(const SyclSize<Dim>& size)
     {
         this->setSize(size, false);
 
-        buffer = sycl::malloc_device(this->getSize(), queue);
+        buffer = sycl::malloc_device(this->getUnitsTotal(), queue);
 
         return !(buffer==nullptr);
     }
 
-    void deallocate(sycl::queue queue)
+    void deallocate()
     {
         if (buffer == nullptr)
             return;
@@ -487,10 +493,12 @@ template<class Type>
 class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
 {
     Type* buffer = nullptr;
+    sycl::queue queue;
 
   public:
-    SyclDeviceMemory()
-      : buffer(nullptr)
+    SyclDeviceMemory(sycl::queue queue)
+        : buffer(nullptr),
+          queue(queue)
     {}
 
     explicit SyclDeviceMemory(const size_t size) { allocate(size); }
@@ -502,17 +510,10 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
     }
 
     // constructor with synchronous copy
-    SyclDeviceMemory(const Type* inbuf, const size_t size, sycl::queue queue)
+    SyclDeviceMemory(const Type* inbuf, const size_t size)
     {
         allocate(size);
         copyFrom(inbuf, size, queue).wait();
-    }
-
-    // constructor with asynchronous copy
-    SyclDeviceMemory(const Type* inbuf, const size_t size, sycl::queue queue, sycl::event prerequisite)
-    {
-        allocate(size);
-        copyFrom(inbuf, size, queue, prerequisite);
     }
 
     ~SyclDeviceMemory() { deallocate(); }
@@ -538,7 +539,7 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
     unsigned char* getBytePtr() { return (unsigned char*)buffer; }
     const unsigned char* getBytePtr() const { return (unsigned char*)buffer; }
 
-    bool allocate(const SyclSize<1>& size, sycl::queue queue)
+    bool allocate(const SyclSize<1>& size)
     {
         this->setSize(size, true);
 
@@ -548,7 +549,7 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
     }
     bool allocate(const size_t size) { return allocate(SyclSize<1>(size)); }
 
-    void deallocate(sycl::queue queue)
+    void deallocate()
     {
         if (buffer == nullptr)
             return;
@@ -558,7 +559,7 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
         buffer = nullptr;
     }
 
-    void copyFrom(const Type* inbuf, const size_t num, sycl::queue queue)
+    void copyFrom(const Type* inbuf, const size_t num)
     {
         queue.copy(inbuf, buffer, num).wait();
     }
@@ -574,21 +575,21 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
  *********************************************************************************/
 
 template<class Type, unsigned Dim>
-sycl::event SyclDeviceMemoryPitched<Type, Dim>::copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue queue, sycl::event prerequisite)
+sycl::event SyclDeviceMemoryPitched<Type, Dim>::copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite)
 {
-    return queue.copy(src.getBuffer(), this->getBuffer(), src.getSize(), prerequisite);
+    return this->queue.copy(src.getBuffer(), this->getBuffer(), src.getSize(), prerequisite);
 }
 
 template<class Type, unsigned Dim>
-sycl::event SyclDeviceMemoryPitched<Type, Dim>::copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::queue queue, sycl::event prerequisite)
+sycl::event SyclDeviceMemoryPitched<Type, Dim>::copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::event prerequisite)
 {
-    return queue.copy(src.getBuffer(), this->getBuffer(), src.getSize(), prerequisite);
+    return this->queue.copy(src.getBuffer(), this->getBuffer(), src.getSize(), prerequisite);
 }
 
 template<class Type, unsigned Dim>
 sycl::event SyclHostMemoryHeap<Type, Dim>::copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue queue, sycl::event prerequisite)
 {
-    return queue.copy(src.getBuffer(), this->getBuffer(), src.getSize(), prerequisite);
+    return queue.copy(src.getBuffer(), this->getBuffer(), src.getUnitsTotal(), prerequisite);
 }
 
 /*********************************************************************************
@@ -604,7 +605,7 @@ sycl::event copy(SyclHostMemoryHeap<Type, Dim>& dst, const SyclDeviceMemoryPitch
 template<class Type>
 sycl::event copy(SyclHostMemoryHeap<Type, 1>& _dst, const SyclDeviceMemory<Type>& _src, sycl::queue queue, sycl::event prerequisite)
 {
-    return queue.copy(_src.getBuffer(), _dst.getBuffer(), _src.getSize(), prerequisite);
+    return queue.copy(_src.getBuffer(), _dst.getBuffer(), _src.getUnitsTotal(), prerequisite);
 }
 
 template<class Type, unsigned Dim>
@@ -622,7 +623,7 @@ sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclDeviceMemor
 template<class Type>
 sycl::event copy(SyclDeviceMemory<Type>& _dst, const SyclHostMemoryHeap<Type, 1>& _src, sycl::queue queue, sycl::event prerequisite)
 {
-    return queue.copy(_src.getBuffer(), _dst.getBuffer(), _src.getSize(), prerequisite);
+    return queue.copy(_src.getBuffer(), _dst.getBuffer(), _src.getUnitsTotal(), prerequisite);
 }
 
 template<class Type>

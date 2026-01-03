@@ -32,9 +32,11 @@ class Refine
      * @param[in] mp the multi-view parameters
      * @param[in] tileParams tile workflow parameters
      * @param[in] refineParams the Refine parameters
-     * @param[in] stream the stream for gpu execution
+     * @param[in,out] allocationSuccess whether we successfully allocate memory
+     * @param[in] queue the queue for device execution
      */
-    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, sycl::queue queue);
+    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess,
+           sycl::queue queue);
 
     // no default constructor
     Refine() = delete;

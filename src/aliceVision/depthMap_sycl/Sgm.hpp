@@ -36,6 +36,7 @@ class Sgm
      * @param[in] sgmParams the Semi Global Matching parameters
      * @param[in] computeDepthSimMap Enable final depth/sim map computation
      * @param[in] computeNormalMap Enable final normal map computation
+     * @param[in,out] allocationSuccess whether we successfully allocate memory
      * @param[in] stream the stream for gpu execution
      */
     Sgm(const mvsUtils::MultiViewParams& mp,
@@ -43,6 +44,7 @@ class Sgm
         const SgmParams& sgmParams,
         bool computeDepthSimMap,
         bool computeNormalMap,
+        bool& allocationSuccess,
         sycl::queue queue);
 
     // no default constructor
