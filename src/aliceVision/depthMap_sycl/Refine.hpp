@@ -35,8 +35,7 @@ class Refine
      * @param[in,out] allocationSuccess whether we successfully allocate memory
      * @param[in] queue the queue for device execution
      */
-    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess,
-           sycl::queue queue);
+    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess, sycl::queue queue);
 
     // no default constructor
     Refine() = delete;
@@ -91,7 +90,7 @@ class Refine
      * @param[in] in_depthSimMap_dmp the input depth/sim map in device memory
      * @param[in] name the export filename
      */
-    sycl::event computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp, sycl::event prerequisite, const std::string& name = "");
+    void computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp, sycl::event prerequisite, const std::string& name = "");
 
     /**
      * @brief Export volume cross alembic file and 9 points csv file.
