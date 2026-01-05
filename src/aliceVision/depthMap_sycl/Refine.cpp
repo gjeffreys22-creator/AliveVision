@@ -15,6 +15,7 @@
 #include <aliceVision/depthMap_sycl/volumeIO.hpp>
 #include <aliceVision/depthMap_sycl/sycl/DeviceCache.hpp>
 #include <aliceVision/depthMap_sycl/sycl/planeSweeping/deviceDepthSimilarityMap.hpp>
+#include <aliceVision/depthMap_sycl/sycl/planeSweeping/deviceSimilarityVolume.hpp>
 
 namespace aliceVision {
 namespace depthMap {
