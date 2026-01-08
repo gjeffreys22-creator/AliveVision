@@ -51,12 +51,12 @@ sycl::event sycl_volumeAdd(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_
  * @param[in] in_volBestSim_dmp the best similarity volume in device memory
  * @param[out] inout_volSecBestSim_dmp the second best similarity volume in device memory
  * @param[in] queue the queue for device execution
- * @param[in] prerequisite the event to schedule after
+ * @param[in] prerequisites the events to schedule after
  */
 sycl::event sycl_volumeUpdateUninitializedSimilarity(const SyclDeviceMemoryPitched<TSim, 3>& in_volBestSim_dmp,
                                                      SyclDeviceMemoryPitched<TSim, 3>& inout_volSecBestSim_dmp,
                                                      sycl::queue queue,
-                                                     sycl::event prerequisite);
+                                                     std::vector<sycl::event> prerequisites);
 
 /**
  * @brief Compute the best / second best similarity volume for the given RC / TC.
@@ -72,7 +72,7 @@ sycl::event sycl_volumeUpdateUninitializedSimilarity(const SyclDeviceMemoryPitch
  * @param[in] depthRange the volume depth range to compute
  * @param[in] roi the 2d region of interest
  * @param[in] queue the queue for device execution
- * @param[in] prerequisite the event to schedule after
+ * @param[in] prerequisites the events to schedule after
  */
 sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_volBestSim_dmp,
                                          SyclDeviceMemoryPitched<TSim, 3>& out_volSecBestSim_dmp,
@@ -86,7 +86,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                          const Range& depthRange,
                                          const ROI& roi,
                                          sycl::queue queue,
-                                         sycl::event prerequisite);
+                                         std::vector<sycl::event> prerequisites);
 
 /**
  * @brief Refine the best similarity volume for the given RC / TC.

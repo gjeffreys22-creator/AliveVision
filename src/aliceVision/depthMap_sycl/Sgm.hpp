@@ -126,7 +126,8 @@ class Sgm
     void exportVolumeInformation(const Tile& tile,
                                  const SgmDepthList& tileDepthList,
                                  const SyclDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
-                                 const std::string& name) const;
+                                 const std::string& name,
+                                 sycl::event prerequisite) const;
 
     // private members
 
