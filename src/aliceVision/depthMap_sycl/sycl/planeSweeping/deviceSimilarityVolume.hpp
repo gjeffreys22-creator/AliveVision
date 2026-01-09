@@ -7,6 +7,7 @@
 #pragma once
 
 #include <aliceVision/mvsData/ROI.hpp>
+#include <aliceVision/mvsUtils/MultiViewParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmParams.hpp>
 #include <aliceVision/depthMap_sycl/RefineParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>

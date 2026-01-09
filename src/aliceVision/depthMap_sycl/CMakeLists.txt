@@ -16,6 +16,11 @@ set(depthMap_files_headers
     volumeIO.hpp
 )
 
+# Sycl sources
+set(depthMap_sycl_sources
+    sycl/planeSweeping/deviceSimilarityVolume.cpp
+)
+
 # Sources
 set(depthMap_files_sources
     computeOnMultiDevices.cpp
@@ -27,6 +32,7 @@ set(depthMap_files_sources
     Sgm.cpp
     SgmDepthList.cpp
     volumeIO.cpp
+    ${depthMap_sycl_sources}
 )
 
 alicevision_add_library(aliceVision_depthMap
