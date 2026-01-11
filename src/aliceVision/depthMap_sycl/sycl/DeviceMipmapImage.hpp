@@ -66,23 +66,20 @@ class DeviceMipmapImage
     inline unsigned int getMaxDownscale() const { return _maxDownscale; }
 
     /**
-     * @brief Sample device mipmap image at coords and downscale level
-     * @note Results in undefined behaviour if called from host
-     * @param[in] coords coordinates to sample at
-     * @param[in] mipmapLevel
-     * @return sampled colour, cast to float4
+     * @brief Get pitched memory corrisponding to a level
+     * @param mipmapLevel level to return
      */
-    inline sycl::float4 sample(sycl::float2 coords, int mipmapLevel) const;
+    inline const SyclDeviceMemoryPitched<SyclRGBA, 2>& getImage(int mipmapLevel) const { return mipmapArrays[mipmapLevel]; }
 
   private:
     // private members
 
-    std::vector<SyclHostMemoryHeap<SyclRGBA, 2>> mipmapArrays();   //< arrays in device memory
-    unsigned int _minDownscale = 0;                                //< the min downscale factor (must be power of two), first downscale level
-    unsigned int _maxDownscale = 0;                                //< the max downscale factor (must be power of two), last downscale level
-    unsigned int _levels = 0;                                      //< the number of downscale levels in the mipmapped array
-    size_t _width = 0;                                             //< original image buffer width (no downscale)
-    size_t _height = 0;                                            //< original image buffer height (no downscale)
+    std::vector<SyclDeviceMemoryPitched<SyclRGBA, 2>> mipmapArrays;   //< arrays in device memory
+    unsigned int _minDownscale = 0;                                   //< the min downscale factor (must be power of two), first downscale level
+    unsigned int _maxDownscale = 0;                                   //< the max downscale factor (must be power of two), last downscale level
+    unsigned int _levels = 0;                                         //< the number of downscale levels in the mipmapped array
+    size_t _width = 0;                                                //< original image buffer width (no downscale)
+    size_t _height = 0;                                               //< original image buffer height (no downscale)
 };
 
 }  // namespace depthMap

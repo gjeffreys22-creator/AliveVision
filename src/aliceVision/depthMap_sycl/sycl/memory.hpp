@@ -465,6 +465,22 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
         return (Type*)ptr;
     }
 
+    /**
+     * @brief Linear sample at unnormalized coords
+     * @note Results in undefined behaviour if called from host
+     * @param[in] coords coordinates to sample at
+     * @return sampled texel
+     */
+    inline Type sample_lin(sycl::float2 coords) const;
+
+    /**
+     * @brief Nearest lookup at unnormalized coords
+     * @note Results in undefined behaviour if called from host
+     * @param[in] coords coordinates to sample at
+     * @return sampled texel
+     */
+    inline Type sample_near(sycl::int2 coords) const;
+
     bool allocate(const SyclSize<Dim>& size)
     {
         this->setSize(size, false);

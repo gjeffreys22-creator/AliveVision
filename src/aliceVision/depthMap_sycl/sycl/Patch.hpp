@@ -473,13 +473,6 @@ inline float compNCCby3DptsYK(const CameraParams& rcDeviceCamParams,
         return std::numeric_limits<float>::infinity(); // uninitialized
     }
 
-    // compute inverse width / height
-    // note: useful to compute normalized coordinates
-    const float rcInvLevelWidth  = 1.f / float(rcLevelWidth);
-    const float rcInvLevelHeight = 1.f / float(rcLevelHeight);
-    const float tcInvLevelWidth  = 1.f / float(tcLevelWidth);
-    const float tcInvLevelHeight = 1.f / float(tcLevelHeight);
-
     // initialize R and T mipmap image level at the given mipmap image level
     float rcMipmapLevel = mipmapLevel;
     float tcMipmapLevel = mipmapLevel;
@@ -494,8 +487,8 @@ inline float compNCCby3DptsYK(const CameraParams& rcDeviceCamParams,
     simStat sst;
 
     // compute patch center color (CIELAB) at R and T mipmap image level
-    const sycl::float4 rcCenterColor = rcMipmapImage.sample((rp + 0.5f) * rcInvLevelWidth, rcMipmapLevel);
-    const sycl::float4 tcCenterColor = tcMipmapImage.sample((tp + 0.5f) * tcInvLevelWidth, tcMipmapLevel);
+    const sycl::float4 rcCenterColor = rcMipmapImage.getImage(rcMipmapLevel).sample_lin(rp).convert<float>();
+    const sycl::float4 tcCenterColor = tcMipmapImage.getImage(tcMipmapLevel).sample_lin(tp).convert<float>();
 
     // check the alpha values of the patch pixel center of the R and T cameras
     if(rcCenterColor.a() < ALICEVISION_DEPTHMAP_RC_MIN_ALPHA || tcCenterColor.a() < ALICEVISION_DEPTHMAP_TC_MIN_ALPHA)
@@ -516,8 +509,8 @@ inline float compNCCby3DptsYK(const CameraParams& rcDeviceCamParams,
             const sycl::float2 tpc = project3DPoint(tcDeviceCamParams.P, p);
 
             // get R and T image color (CIELAB) from 2d coordinates
-            const sycl::float4 rcPatchCoordColor = rcMipmapImage.sample((rpc + 0.5f) * rcInvLevelWidth, rcMipmapLevel);
-            const sycl::float4 tcPatchCoordColor = tcMipmapImage.sample((tpc + 0.5f) * tcInvLevelWidth, tcMipmapLevel);
+            const sycl::float4 rcPatchCoordColor = rcMipmapImage.getImage(rcMipmapLevel).sample_lin(rpc).convert<float>();
+            const sycl::float4 tcPatchCoordColor = tcMipmapImage.getImage(tcMipmapLevel).sample_lin(tpc).convert<float>();
 
             // compute weighting based on:
             // - color difference to the center pixel of the patch:
@@ -605,16 +598,9 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
         return INFINITY; // uninitialized
     }
 
-    // compute inverse width / height
-    // note: useful to compute normalized coordinates
-    const float rcInvLevelWidth  = 1.f / float(rcLevelWidth);
-    const float rcInvLevelHeight = 1.f / float(rcLevelHeight);
-    const float tcInvLevelWidth  = 1.f / float(tcLevelWidth);
-    const float tcInvLevelHeight = 1.f / float(tcLevelHeight);
-
     // get patch center pixel alpha at the given mipmap image level
-    const float rcAlpha = rcMipmapImage.sample((rp + 0.5f) * rcInvLevelWidth, mipmapLevel).a(); // alpha only
-    const float tcAlpha = tcMipmapImage.sample((tp + 0.5f) * tcInvLevelWidth, mipmapLevel).a(); // alpha only
+    const float rcAlpha = rcMipmapImage.getImage(mipmapLevel).sample_lin(rp).a(); // alpha only
+    const float tcAlpha = tcMipmapImage.getImage(mipmapLevel).sample_lin(tp).a(); // alpha only
 
     // check the alpha values of the patch pixel center of the R and T cameras
     if(rcAlpha < ALICEVISION_DEPTHMAP_RC_MIN_ALPHA || tcAlpha < ALICEVISION_DEPTHMAP_TC_MIN_ALPHA)
@@ -645,8 +631,8 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
         const PatchPatternSubpart& subpart = customPatchPattern.subparts[s];
 
         // compute patch center color (CIELAB) at subpart level resolution
-        const sycl::float4 rcCenterColor = rcMipmapImage.sample((rp + 0.5f) * rcInvLevelWidth, rcMipmapLevel + subpart.level);
-        const sycl::float4 tcCenterColor = tcMipmapImage.sample((tp + 0.5f) * tcInvLevelWidth, tcMipmapLevel + subpart.level);
+        const sycl::float4 rcCenterColor = rcMipmapImage.getImage(rcMipmapLevel + subpart.level).sample_lin(rp).convert<float>();
+        const sycl::float4 tcCenterColor = tcMipmapImage.getImage(tcMipmapLevel + subpart.level).sample_lin(tp).convert<float>();
 
         if(subpart.isCircle)
         {
@@ -663,8 +649,8 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
                 const sycl::float2 tpc = project3DPoint(tcDeviceCamParams.P, p);
 
                 // get R and T image color (CIELAB) from 2d coordinates
-                const sycl::float4 rcPatchCoordColor = rcMipmapImage.sample((rpc + 0.5f) * rcInvLevelWidth, rcMipmapLevel + subpart.level);
-                const sycl::float4 tcPatchCoordColor = tcMipmapImage.sample((tpc + 0.5f) * tcInvLevelWidth, tcMipmapLevel + subpart.level);
+                const sycl::float4 rcPatchCoordColor = rcMipmapImage.getImage(rcMipmapLevel + subpart.level).sample_lin(rpc).convert<float>();
+                const sycl::float4 tcPatchCoordColor = tcMipmapImage.getImage(tcMipmapLevel + subpart.level).sample_lin(tpc).convert<float>();
 
                 // compute weighting based on color difference to the center pixel of the patch:
                 // - low value (close to 0) means that the color is different from the center pixel (ie. strongly supported surface)
@@ -689,8 +675,8 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
                     const sycl::float2 tpc = project3DPoint(tcDeviceCamParams.P, p);
 
                     // get R and T image color (CIELAB) from 2d coordinates
-                    const sycl::float4 rcPatchCoordColor = rcMipmapImage.sample((rpc + 0.5f) * rcInvLevelWidth, rcMipmapLevel + subpart.level);
-                    const sycl::float4 tcPatchCoordColor = tcMipmapImage.sample((tpc + 0.5f) * tcInvLevelWidth, tcMipmapLevel + subpart.level);
+                    const sycl::float4 rcPatchCoordColor = rcMipmapImage.getImage(rcMipmapLevel + subpart.level).sample_lin(rpc).convert<float>();
+                    const sycl::float4 tcPatchCoordColor = tcMipmapImage.getImage(tcMipmapLevel + subpart.level).sample_lin(tpc).convert<float>();
 
                     // compute weighting based on:
                     // - color difference to the center pixel of the patch:
