@@ -17,6 +17,7 @@
 #include <aliceVision/depthMap_sycl/Sgm.hpp>
 #include <aliceVision/depthMap_sycl/Refine.hpp>
 #include <aliceVision/depthMap_sycl/sycl/DeviceCache.hpp>
+#include <aliceVision/depthMap_sycl/sycl/PatchPattern.hpp>
 
 namespace aliceVision {
 namespace depthMap {
@@ -128,6 +129,10 @@ void DepthMapEstimator::compute(sycl::queue queue, const std::vector<int>& cams)
 
     // Get device cache
     DeviceCache& deviceCache = DeviceCache::getInstance();
+
+    // Build custom patch pattern in global instance
+    if (_sgmParams.useCustomPatchPattern || _refineParams.useCustomPatchPattern)
+        buildCustomPatchPattern(_depthMapParams.customPatchPattern);
 
     // porting note: we are replacing CUDA constant memory with SYCL specialization constants
 
