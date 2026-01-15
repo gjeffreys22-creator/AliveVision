@@ -295,6 +295,18 @@ class SyclMemorySizeBase
         return prod;
     }
 
+    /*
+     * Check if all dimensions are a power of two
+     */
+    inline bool ispow2() const
+    {
+        bool pow = true;
+#pragma unroll
+        for (int i = 1; i<=Dim; i++)
+            pow &= _size[i] & (_size[i] - 1) == 0;
+        return pow;
+    }
+
   protected:
     /* Use to set the pitch when it has been returned by an allocation
      * function.
@@ -406,6 +418,33 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     Type* buffer = nullptr;
     sycl::queue queue;
 
+private:
+    // Also known as the Morton Curve, this ensures cache-efficient lookup at the cost of some performance
+    // This is a portable implementation that relies on the compiler for optimizations
+    // It only works for textures that are power-of-two in all dimensions
+
+    inline static size_t zOrderCurve2D(size_t x, size_t y)
+    {
+        size_t id = 0;
+#pragma unroll
+        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/2; i++)
+        {
+            id |= (x & 1U << i) << i | (y & 1U << i) << (i + 1);
+        }
+        return id;
+    };
+
+    inline static size_t zOrderCurve3D(size_t x, size_t y, size_t z)
+    {
+        size_t id = 0;
+#pragma unroll
+        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/3; i++)
+        {
+            id |= (x & 1U << i) << i * 2 | (y & 1U << i) << (i * 2 + 1) | (z & 1U << i) << (i * 2 + 2);
+        }
+        return id;
+    };
+
   public:
     SyclDeviceMemoryPitched(sycl::queue queue)
         : buffer(nullptr),
@@ -447,14 +486,6 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     const Type* getBuffer() const { return buffer; }
     const sycl::queue getQueue() const { return queue; }
 
-    Type& operator()(size_t x) { return buffer[x]; }
-
-    Type& operator()(size_t x, size_t y)
-    {
-        Type* row = getRow(y);
-        return row[x];
-    }
-
     inline unsigned char* getBytePtr() { return (unsigned char*)buffer; }
     inline const unsigned char* getBytePtr() const { return (unsigned char*)buffer; }
 
@@ -464,22 +495,6 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
         ptr += row * this->getPitch();
         return (Type*)ptr;
     }
-
-    /**
-     * @brief Linear sample at unnormalized coords
-     * @note Results in undefined behaviour if called from host
-     * @param[in] coords coordinates to sample at
-     * @return sampled texel
-     */
-    inline Type sample_lin(sycl::float2 coords) const;
-
-    /**
-     * @brief Nearest lookup at unnormalized coords
-     * @note Results in undefined behaviour if called from host
-     * @param[in] coords coordinates to sample at
-     * @return sampled texel
-     */
-    inline Type sample_near(sycl::int2 coords) const;
 
     bool allocate(const SyclSize<Dim>& size)
     {
@@ -499,6 +514,80 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
 
         buffer = nullptr;
     }
+
+    /**
+     * @brief Linear sample at unnormalized coords
+     * @note Results in undefined behaviour if called from host
+     * @note Only works in two dimensions
+     * @param[in] coords coordinates to sample at
+     * @return sampled texel
+     */
+    inline Type sample_lin(sycl::vec<float, 2> coords) const
+    {
+        assert(Dim==2);
+        const sycl::vec<float, 2> bl_c = sycl::floor(coords); // Bottom left
+        const sycl::vec<float, 2> tr_c = sycl::ceil(coords);  // Top right
+        const sycl::vec<float, 2> br_c = sycl::vec<float, 2>(tr_c.x(), bl_c.y());
+        const sycl::vec<float, 2> tl_c = sycl::vec<float, 2>(bl_c.x(), tr_c.y());
+
+        const Type bl_v = sample_near(bl_c);
+        const Type tr_v = sample_near(tr_c);
+        const Type br_v = sample_near(br_c);
+        const Type tl_v = sample_near(tl_c);
+
+        const sycl::vec<float, 2> mix = coords - bl_c;
+
+        const Type b_v = sycl::mix(bl_v, br_v, mix.x()); // Bottom
+        const Type t_v = sycl::mix(tl_v, tr_v, mix.x()); // Top
+
+        return sycl::mix(b_v, t_v, mix.y());
+    };
+
+    /**
+     * @brief Nearest lookup at unnormalized coords, in 2 and 3 dimensions
+     * @note Results in undefined behaviour if called from host
+     * @param[in] coords coordinates to sample at
+     * @return sampled texel
+     */
+    inline Type sample_near(sycl::vec<float, Dim> coords) const
+    {
+        sycl::vec<uint, Dim> rounded = coords.template convert<uint, Dim>();
+        sycl::vec<uint, Dim> max;
+        const auto size = this->getSize().size;
+        max.x() = size[0]-1;
+        if (Dim>1)
+            max.y() = size[1]-1;
+        if (Dim>2)
+            max.z() = size[2]-1;
+        rounded = sycl::clamp(rounded, 0, max);
+        return this(rounded);
+    };
+
+    inline Type& operator()(sycl::vec<uint, Dim> coords)
+    {
+        if (Dim==1)
+            return buffer[coords];
+        else if (Dim==2)
+        {
+            if (this->getSize().ispow2())
+                return buffer[zOrderCurve2D(coords.x(), coords.y())];
+            else
+                return buffer[coords.x()+
+                              coords.y()*this->getSize().getUnitsInDim(0)];
+        }
+        else if (Dim==3)
+        {
+            if (this->getSize().ispow2())
+                return buffer[zOrderCurve3D(coords.x(), coords.y(), coords.z())];
+            else
+                return buffer[coords.x()+
+                              coords.y()*this->getSize().getUnitsInDim(0)+
+                              coords.z()*this->getSize().getUnitsInDim(0)*this->getSize().getUnitsInDim(1)];
+        }
+        return buffer[0]; // Gracefull fail
+    };
+
+    inline const Type& operator()(sycl::vec<uint, Dim> coords) const;
 };
 
 /*********************************************************************************
