@@ -493,7 +493,7 @@ inline float compNCCby3DptsYK(const CameraParams& rcDeviceCamParams,
     // check the alpha values of the patch pixel center of the R and T cameras
     if(rcCenterColor.a() < ALICEVISION_DEPTHMAP_RC_MIN_ALPHA || tcCenterColor.a() < ALICEVISION_DEPTHMAP_TC_MIN_ALPHA)
     {
-        return INFINITY; // masked
+        return std::numeric_limits<float>::infinity(); // masked
     }
 
     // compute patch (wsh*2+1)x(wsh*2+1)
@@ -595,7 +595,7 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
        (rp.y() < dd) || (rp.y() > float(rcLevelHeight - 1) - dd) ||
        (tp.y() < dd) || (tp.y() > float(tcLevelHeight - 1) - dd))
     {
-        return INFINITY; // uninitialized
+        return std::numeric_limits<float>::infinity(); // uninitialized
     }
 
     // get patch center pixel alpha at the given mipmap image level
@@ -605,7 +605,7 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
     // check the alpha values of the patch pixel center of the R and T cameras
     if(rcAlpha < ALICEVISION_DEPTHMAP_RC_MIN_ALPHA || tcAlpha < ALICEVISION_DEPTHMAP_TC_MIN_ALPHA)
     {
-        return INFINITY; // masked
+        return std::numeric_limits<float>::infinity(); // masked
     }
 
     // initialize R and T mipmap image level at the given mipmap image level
@@ -724,7 +724,7 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
     // invalid patch similarity
     if(wsum == 0.f)
     {
-        return INFINITY;
+        return std::numeric_limits<float>::infinity();
     }
 
     if(TInvertAndFilter)
