@@ -418,33 +418,6 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     Type* buffer = nullptr;
     sycl::queue queue;
 
-private:
-    // Also known as the Morton Curve, this ensures cache-efficient lookup at the cost of some performance
-    // This is a portable implementation that relies on the compiler for optimizations
-    // It only works for textures that are power-of-two in all dimensions
-
-    inline static size_t zOrderCurve2D(size_t x, size_t y)
-    {
-        size_t id = 0;
-#pragma unroll
-        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/2; i++)
-        {
-            id |= (x & 1U << i) << i | (y & 1U << i) << (i + 1);
-        }
-        return id;
-    };
-
-    inline static size_t zOrderCurve3D(size_t x, size_t y, size_t z)
-    {
-        size_t id = 0;
-#pragma unroll
-        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/3; i++)
-        {
-            id |= (x & 1U << i) << i * 2 | (y & 1U << i) << (i * 2 + 1) | (z & 1U << i) << (i * 2 + 2);
-        }
-        return id;
-    };
-
   public:
     SyclDeviceMemoryPitched(sycl::queue queue)
         : buffer(nullptr),
@@ -514,6 +487,107 @@ private:
 
         buffer = nullptr;
     }
+};
+
+/*********************************************************************************
+ * SyclDevicePitchedAccess
+ *********************************************************************************/
+
+// Super minimal class for device access
+// Circumvents deleted copy operator, but doesn't allow reallocation or anything of the like
+
+template<class Type, unsigned Dim>
+class SyclDevicePitchedAccessBase
+{
+protected:
+    const Type* buffer;
+    const bool _ispow2;
+    const sycl::vec<uint, Dim> _dims;
+
+    // Also known as the Morton Curve, this ensures cache-efficient lookup at the cost of some performance
+    // This is a portable implementation that relies on the compiler for optimizations
+    // It only works for textures that are power-of-two in all dimensions
+
+    inline static size_t zOrderCurve2D(size_t x, size_t y)
+    {
+        size_t id = 0;
+#pragma unroll
+        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/2; i++)
+        {
+            id |= (x & 1U << i) << i | (y & 1U << i) << (i + 1);
+        }
+        return id;
+    };
+
+    inline static size_t zOrderCurve3D(size_t x, size_t y, size_t z)
+    {
+        size_t id = 0;
+#pragma unroll
+        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/3; i++)
+        {
+            id |= (x & 1U << i) << i * 2 | (y & 1U << i) << (i * 2 + 1) | (z & 1U << i) << (i * 2 + 2);
+        }
+        return id;
+    };
+
+    explicit SyclDevicePitchedAccessBase(const SyclDeviceMemoryPitched<Type, Dim>& owner) :
+        buffer(owner.getBuffer()),
+        _ispow2(owner.ispow2()),
+        _dims([&]{
+            sycl::vec<unsigned int, Dim> dims{};
+#pragma unroll
+            for(int i; i<Dim; i++)
+                dims[i] = owner.getUnitsInDim(i);
+            return dims;
+        } ())
+    {};
+};
+
+template<class Type, unsigned Dim>
+class SyclDevicePitchedAccess : public SyclDevicePitchedAccessBase<Type, Dim>
+{
+public:
+    explicit SyclDevicePitchedAccess(const SyclDeviceMemoryPitched<Type, Dim>& owner) :
+        SyclDevicePitchedAccessBase<Type, Dim>(owner) {};
+};
+
+template<class Type>
+class SyclDevicePitchedAccess<Type, 1> : public SyclDevicePitchedAccessBase<Type, 1>
+{
+public:
+    explicit SyclDevicePitchedAccess(const SyclDeviceMemoryPitched<Type, 1>& owner) :
+        SyclDevicePitchedAccessBase<Type, 1>(owner) {};
+
+    /**
+     * @brief Nearest lookup at clamped unnormalized coords
+     * @note Results in undefined behaviour if called from host
+     * @param[in] coords coordinates to sample at
+     * @return sampled texel
+     */
+    inline Type sample_near(sycl::vec<float, 1> coords) const
+    {
+        sycl::vec<unsigned int, 1> rounded = coords.template convert<unsigned int>();
+        rounded = sycl::clamp(rounded, 0, this->_dims - 1);
+        return this->operator()(rounded);
+    };
+
+    inline const Type& operator()(sycl::vec<unsigned int, 1> coords) const
+    {
+        return this->buffer[coords];
+    };
+
+    inline Type& operator()(sycl::vec<unsigned int, 1> coords)
+    {
+        return this->buffer[coords];
+    };
+};
+
+template<class Type>
+class SyclDevicePitchedAccess<Type, 2> : public SyclDevicePitchedAccessBase<Type, 2>
+{
+public:
+    explicit SyclDevicePitchedAccess(const SyclDeviceMemoryPitched<Type, 2>& owner) :
+        SyclDevicePitchedAccessBase<Type, 2>(owner) {};
 
     /**
      * @brief Linear sample at unnormalized coords
@@ -524,7 +598,6 @@ private:
      */
     inline Type sample_lin(sycl::vec<float, 2> coords) const
     {
-        assert(Dim==2);
         const sycl::vec<float, 2> bl_c = sycl::floor(coords); // Bottom left
         const sycl::vec<float, 2> tr_c = sycl::ceil(coords);  // Top right
         const sycl::vec<float, 2> br_c = sycl::vec<float, 2>(tr_c.x(), bl_c.y());
@@ -544,51 +617,78 @@ private:
     };
 
     /**
-     * @brief Nearest lookup at unnormalized coords, in 2 and 3 dimensions
+     * @brief Nearest lookup at clamped unnormalized coords, in 2 dimensions
      * @note Results in undefined behaviour if called from host
      * @param[in] coords coordinates to sample at
      * @return sampled texel
      */
-    inline Type sample_near(sycl::vec<float, Dim> coords) const
+    inline Type sample_near(sycl::vec<float, 2> coords) const
     {
-        sycl::vec<uint, Dim> rounded = coords.template convert<uint, Dim>();
-        sycl::vec<uint, Dim> max;
-        const auto size = this->getSize().size;
-        max.x() = size[0]-1;
-        if (Dim>1)
-            max.y() = size[1]-1;
-        if (Dim>2)
-            max.z() = size[2]-1;
-        rounded = sycl::clamp(rounded, 0, max);
-        return this(rounded);
+        sycl::vec<unsigned int, 2> rounded = coords.template convert<unsigned int>();
+        rounded = sycl::clamp(rounded, sycl::vec<unsigned int, 2>(0), this->_dims - 1);
+        return this->operator()(rounded);
     };
 
-    inline Type& operator()(sycl::vec<uint, Dim> coords)
+    inline const Type& operator()(sycl::vec<unsigned int, 2> coords) const
     {
-        if (Dim==1)
-            return buffer[coords];
-        else if (Dim==2)
-        {
-            if (this->getSize().ispow2())
-                return buffer[zOrderCurve2D(coords.x(), coords.y())];
-            else
-                return buffer[coords.x()+
-                              coords.y()*this->getSize().getUnitsInDim(0)];
-        }
-        else if (Dim==3)
-        {
-            if (this->getSize().ispow2())
-                return buffer[zOrderCurve3D(coords.x(), coords.y(), coords.z())];
-            else
-                return buffer[coords.x()+
-                              coords.y()*this->getSize().getUnitsInDim(0)+
-                              coords.z()*this->getSize().getUnitsInDim(0)*this->getSize().getUnitsInDim(1)];
-        }
-        return buffer[0]; // Gracefull fail
+        if (this->_ispow2)
+            return this->buffer[this->zOrderCurve2D(coords.x(), coords.y())];
+        else
+            return this->buffer[coords.x()+
+                                coords.y()*this->_dims.x()];
     };
 
-    inline const Type& operator()(sycl::vec<uint, Dim> coords) const;
+    inline Type& operator()(sycl::vec<unsigned int, 2> coords)
+    {
+        if (this->_ispow2)
+            return this->buffer[this->zOrderCurve2D(coords.x(), coords.y())];
+        else
+            return this->buffer[coords.x()+
+                                coords.y()*this->_dims.x()];
+    };
 };
+
+template<class Type>
+class SyclDevicePitchedAccess<Type, 3> : public SyclDevicePitchedAccessBase<Type, 3>
+{
+public:
+    explicit SyclDevicePitchedAccess(const SyclDeviceMemoryPitched<Type, 3>& owner) :
+        SyclDevicePitchedAccessBase<Type, 3>(owner) {};
+
+    /**
+     * @brief Nearest lookup at clamped unnormalized coords, in 3 dimensions
+     * @note Results in undefined behaviour if called from host
+     * @param[in] coords coordinates to sample at
+     * @return sampled texel
+     */
+    inline Type sample_near(sycl::vec<float, 3> coords) const
+    {
+        sycl::vec<unsigned int, 3> rounded = coords.template convert<unsigned int>();
+        rounded = sycl::clamp(rounded, sycl::vec<unsigned int, 3>(0), this->_dims - 1);
+        return this->operator()(rounded);
+    };
+
+    inline const Type& operator()(sycl::vec<unsigned int, 3> coords) const
+    {
+        if (this->_ispow2)
+            return this->buffer[this->zOrderCurve3D(coords.x(), coords.y(), coords.z())];
+        else
+            return this->buffer[coords.x()+
+                                coords.y()*this->_dims.x()+
+                                coords.z()*this->_dims.y()*this->_dims.z()];
+    };
+
+    inline Type& operator()(sycl::vec<unsigned int, 3> coords)
+    {
+        if (this->_ispow2)
+            return this->buffer[this->zOrderCurve3D(coords.x(), coords.y(), coords.z())];
+        else
+            return this->buffer[coords.x()+
+                                coords.y()*this->_dims.x()+
+                                coords.z()*this->_dims.y()*this->_dims.z()];
+    };
+};
+
 
 /*********************************************************************************
  * SyclDeviceMemory
