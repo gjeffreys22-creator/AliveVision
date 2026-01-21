@@ -295,18 +295,6 @@ class SyclMemorySizeBase
         return prod;
     }
 
-    /*
-     * Check if all dimensions are a power of two
-     */
-    inline bool ispow2() const
-    {
-        bool pow = true;
-#pragma unroll
-        for (int i = 1; i<=Dim; i++)
-            pow &= _size[i] & (_size[i] - 1) == 0;
-        return pow;
-    }
-
   protected:
     /* Use to set the pitch when it has been returned by an allocation
      * function.
@@ -462,12 +450,9 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     inline unsigned char* getBytePtr() { return (unsigned char*)buffer; }
     inline const unsigned char* getBytePtr() const { return (unsigned char*)buffer; }
 
-    inline Type* getRow(size_t row)
-    {
-        unsigned char* ptr = getBytePtr();
-        ptr += row * this->getPitch();
-        return (Type*)ptr;
-    }
+    // We use a XZY layout so these functions can work
+    inline const Type* sliceY(unsigned int y) const { return this->buffer[y*this->_dims.x()*this->_dims.z()]; }
+    inline Type* sliceY(unsigned int y) { return this->buffer[y*this->_dims.x()*this->_dims.z()]; }
 
     bool allocate(const SyclSize<Dim>& size)
     {
@@ -501,38 +486,10 @@ class SyclDevicePitchedAccessBase
 {
 protected:
     const Type* buffer;
-    const bool _ispow2;
     const sycl::vec<uint, Dim> _dims;
-
-    // Also known as the Morton Curve, this ensures cache-efficient lookup at the cost of some performance
-    // This is a portable implementation that relies on the compiler for optimizations
-    // It only works for textures that are power-of-two in all dimensions
-
-    inline static size_t zOrderCurve2D(size_t x, size_t y)
-    {
-        size_t id = 0;
-#pragma unroll
-        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/2; i++)
-        {
-            id |= (x & 1U << i) << i | (y & 1U << i) << (i + 1);
-        }
-        return id;
-    };
-
-    inline static size_t zOrderCurve3D(size_t x, size_t y, size_t z)
-    {
-        size_t id = 0;
-#pragma unroll
-        for (int i = 0; i < sizeof(size_t) * CHAR_BIT/3; i++)
-        {
-            id |= (x & 1U << i) << i * 2 | (y & 1U << i) << (i * 2 + 1) | (z & 1U << i) << (i * 2 + 2);
-        }
-        return id;
-    };
 
     explicit SyclDevicePitchedAccessBase(const SyclDeviceMemoryPitched<Type, Dim>& owner) :
         buffer(owner.getBuffer()),
-        _ispow2(owner.ispow2()),
         _dims([&]{
             sycl::vec<unsigned int, Dim> dims{};
 #pragma unroll
@@ -631,26 +588,29 @@ public:
 
     inline const Type& operator()(sycl::vec<unsigned int, 2> coords) const
     {
-        if (this->_ispow2)
-            return this->buffer[this->zOrderCurve2D(coords.x(), coords.y())];
-        else
-            return this->buffer[coords.x()+
-                                coords.y()*this->_dims.x()];
+        return this->buffer[coords.x()+
+                            coords.y()*this->_dims.x()];
     };
 
     inline Type& operator()(sycl::vec<unsigned int, 2> coords)
     {
-        if (this->_ispow2)
-            return this->buffer[this->zOrderCurve2D(coords.x(), coords.y())];
-        else
-            return this->buffer[coords.x()+
-                                coords.y()*this->_dims.x()];
+        return this->buffer[coords.x()+
+                            coords.y()*this->_dims.x()];
     };
 };
 
 template<class Type>
 class SyclDevicePitchedAccess<Type, 3> : public SyclDevicePitchedAccessBase<Type, 3>
 {
+private:
+    inline size_t getIndex(const sycl::vec<unsigned int, 3>& coords) const
+    {
+        // The unusual memory layout is so that we can use memcpy to extract ZX slices
+        // This functionality is used in seviceSimilarityVolume.cpp : sycl_volumeAggregatePath
+        return coords.x()+
+            coords.z()*this->_dims.x()+
+            coords.y()*this->_dims.x()*this->_dims.z();
+    };
 public:
     explicit SyclDevicePitchedAccess(const SyclDeviceMemoryPitched<Type, 3>& owner) :
         SyclDevicePitchedAccessBase<Type, 3>(owner) {};
@@ -670,22 +630,12 @@ public:
 
     inline const Type& operator()(sycl::vec<unsigned int, 3> coords) const
     {
-        if (this->_ispow2)
-            return this->buffer[this->zOrderCurve3D(coords.x(), coords.y(), coords.z())];
-        else
-            return this->buffer[coords.x()+
-                                coords.y()*this->_dims.x()+
-                                coords.z()*this->_dims.y()*this->_dims.z()];
+        return this->buffer[getIndex(coords)];
     };
 
     inline Type& operator()(sycl::vec<unsigned int, 3> coords)
     {
-        if (this->_ispow2)
-            return this->buffer[this->zOrderCurve3D(coords.x(), coords.y(), coords.z())];
-        else
-            return this->buffer[coords.x()+
-                                coords.y()*this->_dims.x()+
-                                coords.z()*this->_dims.y()*this->_dims.z()];
+        return this->buffer[getIndex(coords)];
     };
 };
 
