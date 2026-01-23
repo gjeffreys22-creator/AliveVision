@@ -35,7 +35,7 @@ class Refine
      * @param[in,out] allocationSuccess whether we successfully allocate memory
      * @param[in] queue the queue for device execution
      */
-    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess, sycl::queue queue);
+    Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess, sycl::queue& queue);
 
     // no default constructor
     Refine() = delete;
@@ -97,7 +97,7 @@ class Refine
      * @param[in] tile The given tile for Refine computation
      * @param[in] name the export filename
      */
-    void exportVolumeInformation(const Tile& tile, const std::string& name) const;
+    void exportVolumeInformation(const Tile& tile, const std::string& name);
 
     // private members
 

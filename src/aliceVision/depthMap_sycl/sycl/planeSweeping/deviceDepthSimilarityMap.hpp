@@ -26,7 +26,7 @@ namespace depthMap {
 sycl::event sycl_depthSimMapCopyDepthOnly(SyclDeviceMemoryPitched<sycl::float2, 2>& out_depthSimMap_dmp,
                                           const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
                                           float defaultSim,
-                                          sycl::queue queue,
+                                          sycl::queue& queue,
                                           sycl::event prerequisite);
 
 /**
@@ -40,7 +40,7 @@ sycl::event sycl_depthSimMapCopyDepthOnly(SyclDeviceMemoryPitched<sycl::float2, 
 sycl::event sycl_normalMapUpscale(SyclDeviceMemoryPitched<sycl::float3, 2>& out_upscaledMap_dmp,
                                   const SyclDeviceMemoryPitched<sycl::float3, 2>& in_map_dmp,
                                   const ROI& roi,
-                                  sycl::queue queue,
+                                  sycl::queue& queue,
                                   sycl::event prerequisite);
 
 /**
@@ -56,7 +56,7 @@ sycl::event sycl_depthThicknessSmoothThickness(SyclDeviceMemoryPitched<sycl::flo
                                                const SgmParams& sgmParams,
                                                const RefineParams& refineParams,
                                                const ROI& roi,
-                                               sycl::queue queue,
+                                               sycl::queue& queue,
                                                sycl::event prerequisite);
 
 /**
@@ -78,7 +78,7 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
                                                    const DeviceMipmapImage& rcDeviceMipmapImage,
                                                    const RefineParams& refineParams,
                                                    const ROI& roi,
-                                                   sycl::queue queue,
+                                                   sycl::queue& queue,
                                                    sycl::event prerequisite);
 
 /**
@@ -98,7 +98,7 @@ sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 
                                           const mvsUtils::MultiViewParams& mp,
                                           const int stepXY,
                                           const ROI& roi,
-                                          sycl::queue queue,
+                                          sycl::queue& queue,
                                           sycl::event prerequisite);
 
 /**
@@ -126,7 +126,7 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
                                                     const DeviceMipmapImage& rcDeviceMipmapImage,
                                                     const RefineParams& refineParams,
                                                     const ROI& roi,
-                                                    sycl::queue queue,
+                                                    sycl::queue& queue,
                                                     sycl::event prerequisite);
 
 }  // namespace depthMap

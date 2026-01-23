@@ -45,7 +45,7 @@ class Sgm
         bool computeDepthSimMap,
         bool computeNormalMap,
         bool& allocationSuccess,
-        sycl::queue queue);
+        sycl::queue& queue);
 
     // no default constructor
     Sgm() = delete;
@@ -127,7 +127,7 @@ class Sgm
                                  const SgmDepthList& tileDepthList,
                                  const SyclDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
                                  const std::string& name,
-                                 sycl::event prerequisite) const;
+                                 sycl::event prerequisite);
 
     // private members
 

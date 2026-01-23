@@ -54,7 +54,7 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
     {
         const sycl::device device = devices[0];
         ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
-        const sycl::queue queue = sycl::queue(device);
+        sycl::queue queue = sycl::queue(device);
         devicejob.compute(queue, cams);
     }
     else
@@ -89,7 +89,7 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
             const int cpuThreadId = omp_get_thread_num();
             const int deviceId = cpuThreadId % nbThreads;
             const sycl::device device = devices.at(deviceId);
-            const sycl::queue queue = sycl::queue(device); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
+            sycl::queue queue = sycl::queue(device); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
 
             ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbThreads << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
 

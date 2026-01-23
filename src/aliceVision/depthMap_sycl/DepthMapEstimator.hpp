@@ -56,7 +56,7 @@ class DepthMapEstimator : public IDeviceJob
      * @param[in] queue the SYCL queue
      * @param[in] cams the list of cameras
      */
-    void compute(sycl::queue queue, const std::vector<int>& cams) override;
+    void compute(sycl::queue& queue, const std::vector<int>& cams) override;
 
   private:
     // private methods

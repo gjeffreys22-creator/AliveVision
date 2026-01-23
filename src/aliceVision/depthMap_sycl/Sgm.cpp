@@ -26,12 +26,13 @@ Sgm::Sgm(const mvsUtils::MultiViewParams& mp,
          bool computeDepthSimMap,
          bool computeNormalMap,
          bool& allocationSuccess,
-         sycl::queue queue)
+         sycl::queue& queue)
   : _mp(mp),
     _tileParams(tileParams),
     _sgmParams(sgmParams),
     _computeDepthSimMap(computeDepthSimMap || sgmParams.exportIntermediateDepthSimMaps),
     _computeNormalMap(computeNormalMap || sgmParams.exportIntermediateNormalMaps),
+    _depths_hmh(queue),
     _depths_dmp(queue),
     _depthThicknessMap_dmp(queue),
     _depthSimMap_dmp(queue),
@@ -351,7 +352,7 @@ void Sgm::exportVolumeInformation(const Tile& tile,
                                   const SgmDepthList& tileDepthList,
                                   const SyclDeviceMemoryPitched<TSim, 3>& in_volume_dmp,
                                   const std::string& name,
-                                  sycl::event prerequisite) const
+                                  sycl::event prerequisite)
 {
     if (!_sgmParams.exportIntermediateVolumes && !_sgmParams.exportIntermediateCrossVolumes && !_sgmParams.exportIntermediateVolume9pCsv)
     {

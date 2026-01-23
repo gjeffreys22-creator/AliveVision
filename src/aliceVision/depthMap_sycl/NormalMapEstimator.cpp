@@ -26,7 +26,7 @@ NormalMapEstimator::NormalMapEstimator(const mvsUtils::MultiViewParams& mp)
   : _mp(mp)
 {}
 
-void NormalMapEstimator::compute(sycl::queue queue, const std::vector<int>& cams)
+void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams)
 {
     for (const int rc : cams)
     {

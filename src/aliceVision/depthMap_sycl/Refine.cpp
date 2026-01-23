@@ -20,7 +20,7 @@
 namespace aliceVision {
 namespace depthMap {
 
-    Refine::Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess, sycl::queue queue)
+    Refine::Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess, sycl::queue& queue)
   : _mp(mp),
     _tileParams(tileParams),
     _refineParams(refineParams),
@@ -303,7 +303,7 @@ void Refine::computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPi
     writeNormalMap(tile.rc, _mp, _tileParams, tile.roi, _normalMap_dmp, _queue, _refineParams.scale, _refineParams.stepXY, name);
 }
 
-void Refine::exportVolumeInformation(const Tile& tile, const std::string& name) const
+void Refine::exportVolumeInformation(const Tile& tile, const std::string& name)
 {
     if (!_refineParams.exportIntermediateCrossVolumes && !_refineParams.exportIntermediateVolume9pCsv)
     {

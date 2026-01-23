@@ -51,7 +51,7 @@ void copyFloat2Map(image::Image<float>& out_mapX,
                    const SyclDeviceMemoryPitched<sycl::float2, 2>& in_map_dmp,
                    const ROI& roi,
                    int downscale,
-                   sycl::queue queue)
+                   sycl::queue& queue)
 {
     // copy sycl::float2 map from device pitched memory to host memory
     SyclHostMemoryHeap<sycl::float2, 2> map_hmh(in_map_dmp.getSize(), queue);
@@ -88,7 +88,7 @@ void writeFloat2Map(int rc,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_map_dmp,
-                    sycl::queue queue,
+                    sycl::queue& queue,
                     const mvsUtils::EFileType fileTypeX,
                     const mvsUtils::EFileType fileTypeY,
                     int scale,
@@ -112,7 +112,7 @@ void writeFloat3Map(int rc,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
                     const SyclDeviceMemoryPitched<sycl::float3, 2>& in_map_dmp,
-                    sycl::queue queue,
+                    sycl::queue& queue,
                     const mvsUtils::EFileType fileType,
                     int scale,
                     int step,
@@ -145,7 +145,7 @@ void writeFloat3Map(int rc,
     mvsUtils::writeMap(rc, mp, fileType, tileParams, roi, map, scale, step, (name.empty()) ? "" : "_" + name);
 }
 
-void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGBA, 2>& in_img_dmp, sycl::queue queue, const std::string& path)
+void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGBA, 2>& in_img_dmp, sycl::queue& queue, const std::string& path)
 {
     const SyclSize<2>& imgSize = in_img_dmp.getSize();
 
@@ -178,7 +178,7 @@ void writeNormalMap(int rc,
                     const mvsUtils::TileParams& tileParams,
                     const ROI& roi,
                     const SyclDeviceMemoryPitched<sycl::float3, 2>& in_normalMap_dmp,
-                    sycl::queue queue,
+                    sycl::queue& queue,
                     int scale,
                     int step,
                     const std::string& name)
@@ -191,7 +191,7 @@ void writeNormalMapFiltered(int rc,
                             const mvsUtils::TileParams& tileParams,
                             const ROI& roi,
                             const SyclDeviceMemoryPitched<sycl::float3, 2>& in_normalMap_dmp,
-                            sycl::queue queue,
+                            sycl::queue& queue,
                             int scale,
                             int step,
                             const std::string& name)
@@ -204,7 +204,7 @@ void writeDepthThicknessMap(int rc,
                             const mvsUtils::TileParams& tileParams,
                             const ROI& roi,
                             const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthThicknessMap_dmp,
-                            sycl::queue queue,
+                            sycl::queue& queue,
                             int scale,
                             int step,
                             const std::string& name)
@@ -220,7 +220,7 @@ void writeDepthPixSizeMap(int rc,
                           const mvsUtils::TileParams& tileParams,
                           const ROI& roi,
                           const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthPixSize_dmp,
-                          sycl::queue queue,
+                          sycl::queue& queue,
                           int scale,
                           int step,
                           const std::string& name)
@@ -236,7 +236,7 @@ void writeDepthSimMap(int rc,
                       const mvsUtils::TileParams& tileParams,
                       const ROI& roi,
                       const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
-                      sycl::queue queue,
+                      sycl::queue& queue,
                       int scale,
                       int step,
                       const std::string& name)

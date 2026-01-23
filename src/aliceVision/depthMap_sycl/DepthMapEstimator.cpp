@@ -103,7 +103,7 @@ void DepthMapEstimator::getTilesList(const std::vector<int>& cams, std::vector<T
     }
 }
 
-void DepthMapEstimator::compute(sycl::queue queue, const std::vector<int>& cams)
+void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams)
 {
     // build tile list order by R camera
     std::vector<Tile> tiles;
@@ -149,11 +149,12 @@ void DepthMapEstimator::compute(sycl::queue queue, const std::vector<int>& cams)
         auto& depthSimMapTiles = depthSimMapTilePerCam.at(i);
         auto& depthMinMaxTiles = depthMinMaxTilePerCam.at(i);
 
-        depthSimMapTiles.resize(nbTilesPerCamera);
-        depthMinMaxTiles.resize(nbTilesPerCamera);
+        depthSimMapTiles.reserve(nbTilesPerCamera);
+        depthMinMaxTiles.reserve(nbTilesPerCamera);
 
         for (int j = 0; j < nbTilesPerCamera; ++j)
         {
+            depthSimMapTiles.emplace(depthSimMapTiles.begin()+j, queue);
             if (_depthMapParams.useRefine)
                 depthSimMapTiles.at(j).allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _refineParams.scale * _refineParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _refineParams.scale * _refineParams.stepXY)));
             else  // final depth/similarity map is SGM only
