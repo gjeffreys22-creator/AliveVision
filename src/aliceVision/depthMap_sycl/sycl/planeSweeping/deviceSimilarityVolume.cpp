@@ -15,335 +15,744 @@
 namespace aliceVision {
 namespace depthMap {
 
-void sycl_volumeInitialize(SyclDeviceMemoryPitched<TSim, 3>& inout_volume_dmp, TSim value, sycl::queue queue, sycl::event prerequisite)
+inline void move3DPointByRcPixSize(sycl::float3& p,
+                                   const CameraParams& rcParams,
+                                   const float rcPixSize)
 {
-    // get input/output volume dimensions
-    const SyclSize<3>& volDim = inout_volume_dmp.getSize();
-
-    // kernel launch parameters
-    const dim3 block(32, 4, 1);
-    const dim3 grid(divUp(volDim.x(), block.x), divUp(volDim.y(), block.y), volDim.z());
-
-    // kernel execution
-    volume_init_kernel<TSim><<<grid, block, 0, stream>>>(
-        inout_volume_dmp.getBuffer(),
-        inout_volume_dmp.getBytesPaddedUpToDim(1),
-        inout_volume_dmp.getBytesPaddedUpToDim(0),
-        (unsigned int)(volDim.x()),
-        (unsigned int)(volDim.y()),
-        value);
-
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+    sycl::float3 rpv = sycl::normalize(p - rcParams.C);
+    p = p + rpv * rcPixSize;
 }
 
-void sycl_volumeInitialize(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_dmp, TSimRefine value, sycl::queue queue, sycl::event prerequisite)
+inline void volume_computePatch(Patch& patch,
+                                const CameraParams& rcParams,
+                                const CameraParams& tcParams,
+                                const float fpPlaneDepth,
+                                const sycl::float2& pix)
 {
-    // get input/output volume dimensions
-    const SyclSize<3>& volDim = inout_volume_dmp.getSize();
-
-    // kernel launch parameters
-    const dim3 block(32, 4, 1);
-    const dim3 grid(divUp(volDim.x(), block.x), divUp(volDim.y(), block.y), volDim.z());
-
-    // kernel execution
-    volume_init_kernel<TSimRefine><<<grid, block, 0, stream>>>(
-        inout_volume_dmp.getBuffer(),
-        inout_volume_dmp.getBytesPaddedUpToDim(1),
-        inout_volume_dmp.getBytesPaddedUpToDim(0), 
-        (unsigned int)(volDim.x()),
-        (unsigned int)(volDim.y()),
-        value);
-
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+    patch.p = get3DPointForPixelAndFrontoParellePlaneRC(rcParams, pix, fpPlaneDepth);
+    patch.d = computePixSize(rcParams, patch.p);
+    computeRotCSEpip(patch, rcParams, tcParams);
 }
 
-void sycl_volumeAdd(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_dmp, 
-                             const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volume_dmp, 
-                             sycl::queue queue, sycl::event prerequisite)
+inline float depthPlaneToDepth(const CameraParams& camParams,
+                               const float fpPlaneDepth,
+                               const sycl::float2& pix)
 {
-    // get input/output volume dimensions
-    const SyclSize<3>& volDim = inout_volume_dmp.getSize();
-
-    // kernel launch parameters
-    const dim3 block(32, 4, 1);
-    const dim3 grid(divUp(volDim.x(), block.x), divUp(volDim.y(), block.y), volDim.z());
-
-    // kernel execution
-    volume_add_kernel<<<grid, block, 0, stream>>>(
-        inout_volume_dmp.getBuffer(),
-        inout_volume_dmp.getBytesPaddedUpToDim(1),
-        inout_volume_dmp.getBytesPaddedUpToDim(0),
-        in_volume_dmp.getBuffer(),
-        in_volume_dmp.getBytesPaddedUpToDim(1),
-        in_volume_dmp.getBytesPaddedUpToDim(0),
-        (unsigned int)(volDim.x()),
-        (unsigned int)(volDim.y()));
-
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+    const sycl::float3 planep = camParams.C + camParams.ZVect * fpPlaneDepth;
+    sycl::float3 v = sycl::normalize(M3x3mulV2(camParams.iP, pix));
+    sycl::float3 p = linePlaneIntersect(camParams.C, v, planep, camParams.ZVect);
+    return sycl::length(camParams.C - p);
 }
 
-void sycl_volumeUpdateUninitializedSimilarity(const SyclDeviceMemoryPitched<TSim, 3>& in_volBestSim_dmp,
-                                                       SyclDeviceMemoryPitched<TSim, 3>& inout_volSecBestSim_dmp,
-                                                       sycl::queue queue, sycl::event prerequisite)
+template<typename T>
+sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, const T value, sycl::queue& queue, sycl::event prerequisite)
+{
+    return queue.fill<T>(inout_volume_dmp.getBuffer(), value, inout_volume_dmp.getUnitsTotal(), prerequisite);
+}
+
+sycl::event sycl_volumeAdd(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_dmp,
+                           const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volume_dmp,
+                           sycl::queue& queue, sycl::event prerequisite)
+{
+    assert(inout_volume_dmp.getSize() == in_volume_dmp.getSize());
+
+    // Get pointers out here to avoid copying the entire SyclDeviceMemoryPitched struct over to the device
+    TSimRefine* inout_v_ptr = inout_volume_dmp.getBuffer();
+    const TSimRefine* in_v_ptr = in_volume_dmp.getBuffer();
+
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
+
+        h.parallel_for(inout_volume_dmp.getUnitsTotal(), [=](auto idx) {
+            inout_v_ptr[idx] = inout_v_ptr[idx] + in_v_ptr[idx];
+        });
+    });
+}
+
+sycl::event sycl_volumeUpdateUninitializedSimilarity(const SyclDeviceMemoryPitched<TSim, 3>& in_volBestSim_dmp,
+                                                     SyclDeviceMemoryPitched<TSim, 3>& inout_volSecBestSim_dmp,
+                                                     sycl::queue& queue, sycl::event prerequisite)
 {
     assert(in_volBestSim_dmp.getSize() == inout_volSecBestSim_dmp.getSize());
 
-    // get input/output volume dimensions
-    const SyclSize<3>& volDim = inout_volSecBestSim_dmp.getSize();
+    // Get pointers out here to avoid copying the entire SyclDevicePitchedAccess struct over to the device
+    TSim* inout_v_ptr = inout_volSecBestSim_dmp.getBuffer();
+    const TSim* in_v_ptr = in_volBestSim_dmp.getBuffer();
 
-    // kernel launch parameters
-    const dim3 block = getMaxPotentialBlockSize(volume_updateUninitialized_kernel);
-    const dim3 grid(divUp(volDim.x(), block.x), divUp(volDim.y(), block.y), volDim.z());
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
 
-    // kernel execution
-    volume_updateUninitialized_kernel<<<grid, block, 0, stream>>>(
-        inout_volSecBestSim_dmp.getBuffer(),
-        inout_volSecBestSim_dmp.getBytesPaddedUpToDim(1),
-        inout_volSecBestSim_dmp.getBytesPaddedUpToDim(0),
-        in_volBestSim_dmp.getBuffer(),
-        in_volBestSim_dmp.getBytesPaddedUpToDim(1),
-        in_volBestSim_dmp.getBytesPaddedUpToDim(0), 
-        (unsigned int)(volDim.x()),
-        (unsigned int)(volDim.y()));
-
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+        h.parallel_for(in_volBestSim_dmp.getUnitsTotal(), [=](auto idx) {
+            TSim* inout_val = &inout_v_ptr[idx];
+            if (*inout_val >= 255.f)
+                *inout_val = in_v_ptr[idx];
+        });
+    });
 }
 
-void sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_volBestSim_dmp,
-                                           SyclDeviceMemoryPitched<TSim, 3>& out_volSecBestSim_dmp,
-                                           const SyclDeviceMemoryPitched<float, 2>& in_depths_dmp,
-                                           const int rcDeviceCameraParamsId,
-                                           const int tcDeviceCameraParamsId,
-                                           const DeviceMipmapImage& rcDeviceMipmapImage,
-                                           const DeviceMipmapImage& tcDeviceMipmapImage,
-                                           const SgmParams& sgmParams,
-                                           const Range& depthRange,
-                                           const ROI& roi,
-                                           sycl::queue queue, sycl::event prerequisite)
+sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_volBestSim_dmp,
+                                         SyclDeviceMemoryPitched<TSim, 3>& out_volSecBestSim_dmp,
+                                         const SyclDeviceMemoryPitched<float, 1>& in_depths_dmp,
+                                         const CameraParams& rcParams,
+                                         const CameraParams& tcParams,
+                                         const DeviceMipmapImage& rcDeviceMipmapImage,
+                                         const DeviceMipmapImage& tcDeviceMipmapImage,
+                                         const SgmParams& sgmParams,
+                                         const Range& depthRange,
+                                         const ROI& roi,
+                                         sycl::queue& queue, sycl::event prerequisite)
 {
     // get mipmap images level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(sgmParams.scale);
     const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(sgmParams.scale);
+    const size_t rcLevelDim_x = rcLevelDim.x();
+    const size_t rcLevelDim_y = rcLevelDim.y();
     const SyclSize<2> tcLevelDim = tcDeviceMipmapImage.getDimensions(sgmParams.scale);
+    const size_t tcLevelDim_x = tcLevelDim.x();
+    const size_t tcLevelDim_y = tcLevelDim.y();
 
-    // kernel launch parameters
-    const dim3 block = getMaxPotentialBlockSize(volume_computeSimilarity_kernel);
-    const dim3 grid(divUp(roi.width(), block.x), divUp(roi.height(), block.y), depthRange.size());
+    // get image access
+    SyclDevicePitchedAccess<TSim, 3> out_volBestSim_acc(out_volBestSim_dmp);
+    SyclDevicePitchedAccess<TSim, 3> out_volSecBestSim_acc(out_volSecBestSim_dmp);
+    const SyclDevicePitchedAccess<float, 1> in_depths_acc(in_depths_dmp);
+    const MipmapImageAccess rcDeviceMipmapAcc(rcDeviceMipmapImage);
+    const MipmapImageAccess tcDeviceMipmapAcc(tcDeviceMipmapImage);
 
-    // kernel execution
-    volume_computeSimilarity_kernel<<<grid, block, 0, stream>>>(
-        out_volBestSim_dmp.getBuffer(),
-        out_volBestSim_dmp.getBytesPaddedUpToDim(1),
-        out_volBestSim_dmp.getBytesPaddedUpToDim(0),
-        out_volSecBestSim_dmp.getBuffer(),
-        out_volSecBestSim_dmp.getBytesPaddedUpToDim(1),
-        out_volSecBestSim_dmp.getBytesPaddedUpToDim(0),
-        in_depths_dmp.getBuffer(),
-        in_depths_dmp.getBytesPaddedUpToDim(0),
-        rcDeviceCameraParamsId,
-        tcDeviceCameraParamsId,
-        rcDeviceMipmapImage.getTextureObject(),
-        tcDeviceMipmapImage.getTextureObject(),
-        (unsigned int)(rcLevelDim.x()),
-        (unsigned int)(rcLevelDim.y()),
-        (unsigned int)(tcLevelDim.x()),
-        (unsigned int)(tcLevelDim.y()),
-        rcMipmapLevel,
-        sgmParams.stepXY,
-        sgmParams.wsh,
-        (1.f / float(sgmParams.gammaC)), // inverted gammaC
-        (1.f / float(sgmParams.gammaP)), // inverted gammaP
-        sgmParams.useConsistentScale,
-        sgmParams.useCustomPatchPattern,
-        depthRange,
-        roi);
+    // bits we can calculate outside of the kernel
+    const int stepXY = sgmParams.stepXY;
+    const float wsh = sgmParams.wsh;
+    const bool useCustomPatchPattern = sgmParams.useConsistentScale;
+    const bool useConsistentScale = sgmParams.useCustomPatchPattern;
+    const float invGammaC = (1.f / float(sgmParams.gammaC)); // inverted gammaC
+    const float invGammaP = (1.f / float(sgmParams.gammaP)); // inverted gammaP
+    const PatchPattern& patchPattern = getGlobalPatchPattern();
 
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+    // kernel launch
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
+
+        h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+
+            // corresponding volume coordinates
+            const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
+
+            // corresponding image coordinates
+            const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
+
+            // corresponding depth plane
+            const float depthPlane = in_depths_acc(v.z());
+
+            // compute patch
+            Patch patch;
+            volume_computePatch(patch, rcParams, tcParams, depthPlane, icoords);
+
+            // we do not need positive and filtered similarity values
+            constexpr bool invertAndFilter = false;
+
+            float fsim = std::numeric_limits<float>::infinity();
+
+            // compute patch similarity
+            if(useCustomPatchPattern)
+            {
+                fsim = compNCCby3DptsYK_customPatchPattern<invertAndFilter>(rcParams,
+                                                                            tcParams,
+                                                                            rcDeviceMipmapAcc,
+                                                                            tcDeviceMipmapAcc,
+                                                                            rcLevelDim_x,
+                                                                            rcLevelDim_y,
+                                                                            tcLevelDim_x,
+                                                                            tcLevelDim_y,
+                                                                            rcMipmapLevel,
+                                                                            invGammaC,
+                                                                            invGammaP,
+                                                                            useConsistentScale,
+                                                                            patch,
+                                                                            patchPattern);
+            }
+            else
+            {
+                fsim = compNCCby3DptsYK<invertAndFilter>(rcParams,
+                                                         tcParams,
+                                                         rcDeviceMipmapAcc,
+                                                         tcDeviceMipmapAcc,
+                                                         rcLevelDim_x,
+                                                         rcLevelDim_y,
+                                                         tcLevelDim_x,
+                                                         tcLevelDim_y,
+                                                         rcMipmapLevel,
+                                                         wsh,
+                                                         invGammaC,
+                                                         invGammaP,
+                                                         useConsistentScale,
+                                                         patch);
+            }
+
+            if(fsim == std::numeric_limits<float>::infinity()) // invalid similarity
+            {
+                fsim = 255.0f; // 255 is the invalid similarity value
+            }
+            else // valid similarity
+            {
+                // remap similarity value
+                constexpr const float fminVal = -1.0f;
+                constexpr const float fmaxVal = 1.0f;
+                constexpr const float fmultiplier = 1.0f / (fmaxVal - fminVal);
+
+                fsim = (fsim - fminVal) * fmultiplier;
+
+#ifdef TSIM_USE_FLOAT
+                // no clamp
+#else
+                fsim = fminf(1.0f, fmaxf(0.0f, fsim));
+#endif
+                // convert from (0, 1) to (0, 254)
+                // needed to store in the volume in uchar
+                // 255 is reserved for the similarity initialization, i.e. undefined values
+                fsim *= 254.0f;
+            }
+
+            TSim& fsim_1st = out_volBestSim_acc(v);
+            TSim& fsim_2nd = out_volSecBestSim_acc(v);
+
+            if(TSim(fsim) < fsim_1st)
+            {
+                fsim_2nd = fsim_1st;
+                fsim_1st = TSim(fsim);
+            }
+            else if(fsim < fsim_2nd)
+            {
+                fsim_2nd = TSim(fsim);
+            }
+        });
+    });
 }
 
-extern void sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp, 
-                                        const SyclDeviceMemoryPitched<float2, 2>& in_sgmDepthPixSizeMap_dmp,
-                                        const SyclDeviceMemoryPitched<float3, 2>* in_sgmNormalMap_dmpPtr,
-                                        const int rcDeviceCameraParamsId,
-                                        const int tcDeviceCameraParamsId,
-                                        const DeviceMipmapImage& rcDeviceMipmapImage,
-                                        const DeviceMipmapImage& tcDeviceMipmapImage,
-                                        const RefineParams& refineParams, 
-                                        const Range& depthRange,
-                                        const ROI& roi,
-                                        sycl::queue queue, sycl::event prerequisite)
+sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
+                                              const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
+                                              const SyclDeviceMemoryPitched<sycl::float3, 2>& in_sgmNormalMap_dmp,
+                                              const CameraParams& rcParams,
+                                              const CameraParams& tcParams,
+                                              const DeviceMipmapImage& rcDeviceMipmapImage,
+                                              const DeviceMipmapImage& tcDeviceMipmapImage,
+                                              const RefineParams& refineParams,
+                                              const Range& depthRange,
+                                              const ROI& roi,
+                                              sycl::queue& queue, sycl::event prerequisite)
 {
     // get mipmap images level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
     const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const size_t rcLevelDim_x = rcLevelDim.x();
+    const size_t rcLevelDim_y = rcLevelDim.y();
     const SyclSize<2> tcLevelDim = tcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const size_t tcLevelDim_x = tcLevelDim.x();
+    const size_t tcLevelDim_y = tcLevelDim.y();
 
-    // kernel launch parameters
-    const dim3 block = getMaxPotentialBlockSize(volume_refineSimilarity_kernel);
-    const dim3 grid(divUp(roi.width(), block.x), divUp(roi.height(), block.y), depthRange.size());
+    // get image access
+    SyclDevicePitchedAccess<TSimRefine, 3> inout_volSim_acc(inout_volSim_dmp);
+    const SyclDevicePitchedAccess<sycl::float2, 2> in_sgmDepthPixSizeMap_acc(in_sgmDepthPixSizeMap_dmp);
+    const SyclDevicePitchedAccess<sycl::float3, 2> in_sgmNormalMap_acc(in_sgmNormalMap_dmp);
+    const MipmapImageAccess rcDeviceMipmapAcc(rcDeviceMipmapImage);
+    const MipmapImageAccess tcDeviceMipmapAcc(tcDeviceMipmapImage);
 
-    // kernel execution
-    volume_refineSimilarity_kernel<<<grid, block, 0, stream>>>(
-        inout_volSim_dmp.getBuffer(),
-        inout_volSim_dmp.getBytesPaddedUpToDim(1),
-        inout_volSim_dmp.getBytesPaddedUpToDim(0),
-        in_sgmDepthPixSizeMap_dmp.getBuffer(),
-        in_sgmDepthPixSizeMap_dmp.getBytesPaddedUpToDim(0),
-        (in_sgmNormalMap_dmpPtr == nullptr) ? nullptr : in_sgmNormalMap_dmpPtr->getBuffer(),
-        (in_sgmNormalMap_dmpPtr == nullptr) ? 0 : in_sgmNormalMap_dmpPtr->getBytesPaddedUpToDim(0),
-        rcDeviceCameraParamsId,
-        tcDeviceCameraParamsId,
-        rcDeviceMipmapImage.getTextureObject(),
-        tcDeviceMipmapImage.getTextureObject(),
-        (unsigned int)(rcLevelDim.x()),
-        (unsigned int)(rcLevelDim.y()),
-        (unsigned int)(tcLevelDim.x()),
-        (unsigned int)(tcLevelDim.y()),
-        rcMipmapLevel,
-        int(inout_volSim_dmp.getSize().z()), 
-        refineParams.stepXY,
-        refineParams.wsh, 
-        (1.f / float(refineParams.gammaC)), // inverted gammaC
-        (1.f / float(refineParams.gammaP)), // inverted gammaP
-        refineParams.useConsistentScale,
-        refineParams.useCustomPatchPattern,
-        depthRange,
-        roi);
+    // bits we can calculate outside of the kernel
+    const int volDimZ = inout_volSim_dmp.getSize().z();
+    const int stepXY = refineParams.stepXY;
+    const float wsh = refineParams.wsh;
+    const bool useCustomPatchPattern = refineParams.useConsistentScale;
+    const bool useConsistentScale = refineParams.useCustomPatchPattern;
+    const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
+    const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
+    const PatchPattern& patchPattern = getGlobalPatchPattern();
 
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+    // kernel launch
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
+
+        h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+            // corresponding volume coordinates
+            const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
+
+            // corresponding image coordinates
+            const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
+
+            // corresponding input sgm depth/pixSize (middle depth)
+            const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
+
+            // sgm depth (middle depth) invalid or masked
+            if(in_sgmDepthPixSize.x() <= 0.0f)
+                return;
+
+            // initialize rc 3d point at sgm depth (middle depth)
+            sycl::float3 p = get3DPointForPixelAndDepthFromRC(rcParams, icoords, in_sgmDepthPixSize.x());
+
+            // compute relative depth index offset from z center
+            const int relativeDepthIndexOffset = v.z() - ((volDimZ - 1) / 2);
+
+            if(relativeDepthIndexOffset != 0)
+            {
+                // not z center
+                // move rc 3d point by relative depth index offset * sgm pixSize
+                const float pixSizeOffset = relativeDepthIndexOffset * in_sgmDepthPixSize.y(); // input sgm pixSize
+                move3DPointByRcPixSize(p, rcParams, pixSizeOffset);
+            }
+
+            // compute patch
+            Patch patch;
+            patch.p = p;
+            patch.d = computePixSize(rcParams, p);
+
+            // computeRotCSEpip
+            {
+                // vector from the reference camera to the 3d point
+                sycl::float3 v1 = sycl::normalize(rcParams.C - patch.p);
+                // vector from the target camera to the 3d point
+                sycl::float3 v2 = sycl::normalize(tcParams.C - patch.p);
+
+                // y has to be orthogonal to the epipolar plane
+                // n has to be on the epipolar plane
+                // x has to be on the epipolar plane
+
+                patch.y = sycl::normalize(sycl::cross(v1, v2));
+
+                // initialize patch normal from input normal map
+                patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+
+                patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
+            }
+
+            // we need positive and filtered similarity values
+            constexpr bool invertAndFilter = true;
+
+            float fsimInvertedFiltered = std::numeric_limits<float>::infinity();
+
+            // compute similarity
+            if(useCustomPatchPattern)
+            {
+                fsimInvertedFiltered =
+                    compNCCby3DptsYK_customPatchPattern<invertAndFilter>(rcParams,
+                                                                         tcParams,
+                                                                         rcDeviceMipmapAcc,
+                                                                         tcDeviceMipmapAcc,
+                                                                         rcLevelDim_x,
+                                                                         rcLevelDim_y,
+                                                                         tcLevelDim_x,
+                                                                         tcLevelDim_y,
+                                                                         rcMipmapLevel,
+                                                                         invGammaC,
+                                                                         invGammaP,
+                                                                         useConsistentScale,
+                                                                         patch,
+                                                                         patchPattern);
+            }
+            else
+            {
+                fsimInvertedFiltered =
+                    compNCCby3DptsYK<invertAndFilter>(rcParams,
+                                                      tcParams,
+                                                      rcDeviceMipmapAcc,
+                                                      tcDeviceMipmapAcc,
+                                                      rcLevelDim_x,
+                                                      rcLevelDim_y,
+                                                      tcLevelDim_x,
+                                                      tcLevelDim_y,
+                                                      rcMipmapLevel,
+                                                      wsh,
+                                                      invGammaC,
+                                                      invGammaP,
+                                                      useConsistentScale,
+                                                      patch);
+            }
+
+            if(fsimInvertedFiltered == std::numeric_limits<float>::infinity()) // invalid similarity
+            {
+                // do nothing
+                return;
+            }
+
+            // get output similarity pointer
+            TSimRefine& outSimRef = inout_volSim_acc(v);
+
+            // add the output similarity value
+#ifdef TSIM_REFINE_USE_HALF
+            // note: using built-in half addition can give bad results on some gpus
+            //*outSimPtr = __hadd(*outSimPtr, TSimRefine(fsimInvertedFiltered));
+            //*outSimPtr = __hadd(*outSimPtr, __float2half(fsimInvertedFiltered));
+            outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
+#else
+            outSimRef += TSimRefine(fsimInvertedFiltered);
+#endif
+        });
+    });
+}
+
+sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
+                                              const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
+                                              const CameraParams& rcParams,
+                                              const CameraParams& tcParams,
+                                              const DeviceMipmapImage& rcDeviceMipmapImage,
+                                              const DeviceMipmapImage& tcDeviceMipmapImage,
+                                              const RefineParams& refineParams,
+                                              const Range& depthRange,
+                                              const ROI& roi,
+                                              sycl::queue& queue, sycl::event prerequisite)
+{
+    // get mipmap images level and dimensions
+    const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
+    const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const size_t rcLevelDim_x = rcLevelDim.x();
+    const size_t rcLevelDim_y = rcLevelDim.y();
+    const SyclSize<2> tcLevelDim = tcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const size_t tcLevelDim_x = tcLevelDim.x();
+    const size_t tcLevelDim_y = tcLevelDim.y();
+
+    // get image access
+    SyclDevicePitchedAccess<TSimRefine, 3> inout_volSim_acc(inout_volSim_dmp);
+    const SyclDevicePitchedAccess<sycl::float2, 2> in_sgmDepthPixSizeMap_acc(in_sgmDepthPixSizeMap_dmp);
+    const MipmapImageAccess rcDeviceMipmapAcc(rcDeviceMipmapImage);
+    const MipmapImageAccess tcDeviceMipmapAcc(tcDeviceMipmapImage);
+
+    // bits we can calculate outside of the kernel
+    const int volDimZ = inout_volSim_dmp.getSize().z();
+    const int stepXY = refineParams.stepXY;
+    const float wsh = refineParams.wsh;
+    const bool useCustomPatchPattern = refineParams.useConsistentScale;
+    const bool useConsistentScale = refineParams.useCustomPatchPattern;
+    const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
+    const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
+    const PatchPattern& patchPattern = getGlobalPatchPattern();
+
+    // kernel launch
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
+
+        h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+            // corresponding volume coordinates
+            const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
+
+            // corresponding image coordinates
+            const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
+
+            // corresponding input sgm depth/pixSize (middle depth)
+            const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
+
+            // sgm depth (middle depth) invalid or masked
+            if(in_sgmDepthPixSize.x() <= 0.0f)
+                return;
+
+            // initialize rc 3d point at sgm depth (middle depth)
+            sycl::float3 p = get3DPointForPixelAndDepthFromRC(rcParams, icoords, in_sgmDepthPixSize.x());
+
+            // compute relative depth index offset from z center
+            const int relativeDepthIndexOffset = v.z() - ((volDimZ - 1) / 2);
+
+            if(relativeDepthIndexOffset != 0)
+            {
+                // not z center
+                // move rc 3d point by relative depth index offset * sgm pixSize
+                const float pixSizeOffset = relativeDepthIndexOffset * in_sgmDepthPixSize.y(); // input sgm pixSize
+                move3DPointByRcPixSize(p, rcParams, pixSizeOffset);
+            }
+
+            // compute patch
+            Patch patch;
+            patch.p = p;
+            patch.d = computePixSize(rcParams, p);
+
+            // computeRotCSEpip
+            {
+                // vector from the reference camera to the 3d point
+                sycl::float3 v1 = sycl::normalize(rcParams.C - patch.p);
+                // vector from the target camera to the 3d point
+                sycl::float3 v2 = sycl::normalize(tcParams.C - patch.p);
+
+                // y has to be orthogonal to the epipolar plane
+                // n has to be on the epipolar plane
+                // x has to be on the epipolar plane
+
+                patch.y = sycl::normalize(sycl::cross(v1, v2));
+
+                // initialize patch normal from v1 & v2
+                patch.n = sycl::normalize((v1 + v2) / 2.0f);
+
+                patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
+            }
+
+            // we need positive and filtered similarity values
+            constexpr bool invertAndFilter = true;
+
+            float fsimInvertedFiltered = std::numeric_limits<float>::infinity();
+
+            // compute similarity
+            if(useCustomPatchPattern)
+            {
+                fsimInvertedFiltered =
+                    compNCCby3DptsYK_customPatchPattern<invertAndFilter>(rcParams,
+                                                                         tcParams,
+                                                                         rcDeviceMipmapAcc,
+                                                                         tcDeviceMipmapAcc,
+                                                                         rcLevelDim_x,
+                                                                         rcLevelDim_y,
+                                                                         tcLevelDim_x,
+                                                                         tcLevelDim_y,
+                                                                         rcMipmapLevel,
+                                                                         invGammaC,
+                                                                         invGammaP,
+                                                                         useConsistentScale,
+                                                                         patch,
+                                                                         patchPattern);
+            }
+            else
+            {
+                fsimInvertedFiltered =
+                    compNCCby3DptsYK<invertAndFilter>(rcParams,
+                                                      tcParams,
+                                                      rcDeviceMipmapAcc,
+                                                      tcDeviceMipmapAcc,
+                                                      rcLevelDim_x,
+                                                      rcLevelDim_y,
+                                                      tcLevelDim_x,
+                                                      tcLevelDim_y,
+                                                      rcMipmapLevel,
+                                                      wsh,
+                                                      invGammaC,
+                                                      invGammaP,
+                                                      useConsistentScale,
+                                                      patch);
+            }
+
+            if(fsimInvertedFiltered == std::numeric_limits<float>::infinity()) // invalid similarity
+            {
+                // do nothing
+                return;
+            }
+
+            // get output similarity pointer
+            TSimRefine& outSimRef = inout_volSim_acc(v);
+
+            // add the output similarity value
+#ifdef TSIM_REFINE_USE_HALF
+            // note: using built-in half addition can give bad results on some gpus
+            //*outSimPtr = __hadd(*outSimPtr, TSimRefine(fsimInvertedFiltered));
+            //*outSimPtr = __hadd(*outSimPtr, __float2half(fsimInvertedFiltered));
+            outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
+#else
+            outSimRef += TSimRefine(fsimInvertedFiltered);
+#endif
+        });
+    });
 }
 
 
-void sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAgr_dmp,
-                                       SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccA_dmp,
-                                       SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccB_dmp,
-                                       SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volAxisAcc_dmp,
-                                       const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp, 
-                                       const DeviceMipmapImage& rcDeviceMipmapImage,
-                                       const SyclSize<2>& rcLevelDim,
-                                       const float rcMipmapLevel,
-                                       const SyclSize<3>& axisT,
-                                       const SgmParams& sgmParams,
-                                       const int lastDepthIndex,
-                                       const int filteringIndex,
-                                       const bool invY,
-                                       const ROI& roi,
-                                       sycl::queue queue, sycl::event prerequisite)
+// helper function
+template<class inType, class outType>
+sycl::event volumeCopyXZSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
+                              const SyclDevicePitchedAccess<inType, 3>& in_3dVol,
+                              const unsigned int y,
+                              const sycl::range<2>& range,
+                              const sycl::uint3& axisT,
+                              sycl::queue& queue, sycl::event prerequisite)
 {
-    SyclSize<3> volDim = in_volSim_dmp.getSize();
-    volDim[2] = lastDepthIndex; // override volume depth, use rc depth list last index
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
 
-    const size_t volDimX = volDim[axisT[0]];
-    const size_t volDimY = volDim[axisT[1]];
-    const size_t volDimZ = volDim[axisT[2]];
+        h.parallel_for(range, [=](sycl::id<2> id) {
+            sycl::uint3 v;
+            v[axisT.x()] = id[0];
+            v[axisT.y()] = y;
+            v[axisT.z()] = id[1];
+            out_2dImg(sycl::uint2(id[0], id[1])) = in_3dVol(v);
+        });
+     });
+}
 
-    const int3 volDim_ = make_int3(volDim[0], volDim[1], volDim[2]);
-    const int3 axisT_ = make_int3(axisT[0], axisT[1], axisT[2]);
+sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAgr_dmp,
+                                     SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccA_dmp,
+                                     SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccB_dmp,
+                                     SyclDeviceMemoryPitched<TSimAcc, 1>& inout_volAxisAcc_dmp,
+                                     const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
+                                     const DeviceMipmapImage& rcDeviceMipmapImage,
+                                     const SyclSize<2>& rcLevelDim,
+                                     const float rcMipmapLevel,
+                                     const SyclSize<3>& axisT_S,
+                                     const SgmParams& sgmParams,
+                                     const int lastDepthIndex,
+                                     const int filteringIndex,
+                                     const bool invY,
+                                     const ROI& roi,
+                                     sycl::queue& queue, sycl::event prerequisite)
+{
+    SyclSize<3> volDim_S = in_volSim_dmp.getSize();
+    volDim_S[2] = lastDepthIndex; // override volume depth, use rc depth list last index
+
+    // Various constants, including some we copy to device
+    const size_t volDimX = volDim_S[axisT_S[0]];
+    const size_t volDimY = volDim_S[axisT_S[1]];
+    const size_t volDimZ = volDim_S[axisT_S[2]];
+
+    const sycl::uint3 volDim = sycl::uint3(volDim_S[0], volDim_S[1], volDim_S[2]);
+    const sycl::uint3 axisT = sycl::uint3(axisT_S[0], axisT_S[1], axisT_S[2]);
     const int ySign = (invY ? -1 : 1);
 
-    // setup block and grid
-    const int blockSize = 8;
-    const dim3 blockVolXZ(blockSize, blockSize, 1);
-    const dim3 gridVolXZ(divUp(volDimX, blockVolXZ.x), divUp(volDimZ, blockVolXZ.y), 1);
+    const uint roiXbegin = roi.x.begin;
+    const uint roiYbegin = roi.y.begin;
 
-    const int blockSizeL = 64;
-    const dim3 blockColZ(blockSizeL, 1, 1);
-    const dim3 gridColZ(divUp(volDimX, blockColZ.x), 1, 1);
+    const float P1 = sgmParams.p1;
+    const float _P2 = sgmParams.p2Weighting;
+    const float step = sgmParams.stepXY;
 
-    const dim3 blockVolSlide(blockSizeL, 1, 1);
-    const dim3 gridVolSlide(divUp(volDimX, blockVolSlide.x), volDimZ, 1);
+    // setup ranges
+    const sycl::range<2> VolXZ(volDimX, volDimZ);
+    const sycl::range<1> ColZ(volDimX);
+    //const sycl::range<2> VolSlide(volDimX, volDimZ);
 
+    // Pointers
     SyclDeviceMemoryPitched<TSimAcc, 2>* xzSliceForY_dmpPtr   = &inout_volSliceAccA_dmp; // Y slice
     SyclDeviceMemoryPitched<TSimAcc, 2>* xzSliceForYm1_dmpPtr = &inout_volSliceAccB_dmp; // Y-1 slice
-    SyclDeviceMemoryPitched<TSimAcc, 2>* bestSimInYm1_dmpPtr  = &inout_volAxisAcc_dmp;   // best sim score along the Y axis for each Z value
+    SyclDeviceMemoryPitched<TSimAcc, 1>& bestSimInYm1_dmp  = inout_volAxisAcc_dmp;   // best sim score along the Y axis for each Z value
+
+    // Accessors
+    // Use a map so we can swap pointers without recreating device accessor objects
+    SyclDevicePitchedAccess out_volAgr_acc = SyclDevicePitchedAccess(out_volAgr_dmp);
+    std::map<SyclDeviceMemoryPitched<TSimAcc, 2>*, SyclDevicePitchedAccess<TSimAcc, 2>> xzSliceAccs {
+        { xzSliceForY_dmpPtr, SyclDevicePitchedAccess(*xzSliceForY_dmpPtr) },
+        { xzSliceForYm1_dmpPtr, SyclDevicePitchedAccess(*xzSliceForYm1_dmpPtr) },
+    };
+    SyclDevicePitchedAccess bestSimInYm1_acc = SyclDevicePitchedAccess(bestSimInYm1_dmp);
+    const SyclDevicePitchedAccess in_volSim_acc = SyclDevicePitchedAccess(in_volSim_dmp);
+    const MipmapImageAccess rcMipmapImage_acc = MipmapImageAccess(rcDeviceMipmapImage);
 
     // Copy the first XZ plane (at Y=0) from 'in_volSim_dmp' into 'xzSliceForYm1_dmpPtr'
-    volume_getVolumeXZSlice_kernel<TSimAcc, TSim><<<gridVolXZ, blockVolXZ, 0, stream>>>(
-        xzSliceForYm1_dmpPtr->getBuffer(),
-        xzSliceForYm1_dmpPtr->getPitch(),
-        in_volSim_dmp.getBuffer(),
-        in_volSim_dmp.getBytesPaddedUpToDim(1),
-        in_volSim_dmp.getBytesPaddedUpToDim(0),
-        volDim_, 
-        axisT_, 
-        0 /* Y = 0 */ ); 
+    prerequisite = volumeCopyXZSlice(xzSliceAccs.at(xzSliceForYm1_dmpPtr),
+                                     in_volSim_acc,
+                                     0, /* Y = 0 */
+                                     VolXZ,
+                                     axisT,
+                                     queue, prerequisite);
 
-    // Set the first Z plane from 'out_volAgr_dmp' to 255
-    volume_initVolumeYSlice_kernel<TSim><<<gridVolXZ, blockVolXZ, 0, stream>>>(
-        out_volAgr_dmp.getBuffer(),
-        out_volAgr_dmp.getBytesPaddedUpToDim(1),
-        out_volAgr_dmp.getBytesPaddedUpToDim(0),
-        volDim_, 
-        axisT_,
-        0, 255);
+    // Set the first Y plane from 'out_volAgr_dmp' to 255
+    prerequisite = queue.fill(out_volAgr_dmp.sliceY(0), TSim(255), out_volAgr_dmp.getUnitsInDim(0)*out_volAgr_dmp.getUnitsInDim(2), prerequisite);
 
     for(int iy = 1; iy < volDimY; ++iy)
     {
         const int y = invY ? volDimY - 1 - iy : iy;
+        SyclDevicePitchedAccess<TSimAcc, 2>& yAcc = xzSliceAccs.at(xzSliceForY_dmpPtr);
+        SyclDevicePitchedAccess<TSimAcc, 2>& ym1Acc = xzSliceAccs.at(xzSliceForYm1_dmpPtr);
 
         // For each column: compute the best score
         // Foreach x:
         //   bestSimInYm1[x] = min(d_xzSliceForY[1:height])
-        volume_computeBestZInSlice_kernel<<<gridColZ, blockColZ, 0, stream>>>(
-            xzSliceForYm1_dmpPtr->getBuffer(), 
-            xzSliceForYm1_dmpPtr->getPitch(),
-            bestSimInYm1_dmpPtr->getBuffer(),
-            volDimX, volDimZ);
+        prerequisite = queue.submit([&](sycl::handler& h) {
+            h.depends_on(prerequisite);
 
-        // Copy the 'z' plane from 'in_volSim_dmp' into 'xzSliceForY'
-        volume_getVolumeXZSlice_kernel<TSimAcc, TSim><<<gridVolXZ, blockVolXZ, 0, stream>>>(
-            xzSliceForY_dmpPtr->getBuffer(),
-            xzSliceForY_dmpPtr->getPitch(),
-            in_volSim_dmp.getBuffer(),
-            in_volSim_dmp.getBytesPaddedUpToDim(1),
-            in_volSim_dmp.getBytesPaddedUpToDim(0),
-            volDim_, axisT_, y);
+            h.parallel_for(ColZ, [=](sycl::id<1> id) {
+                TSimAcc bestCst = ym1Acc(sycl::uint2(id[0], 0));
 
-        volume_agregateCostVolumeAtXinSlices_kernel<<<gridVolSlide, blockVolSlide, 0, stream>>>(
-            rcDeviceMipmapImage.getTextureObject(),
-            (unsigned int)(rcLevelDim.x()),
-            (unsigned int)(rcLevelDim.y()),
-            rcMipmapLevel,
-            xzSliceForY_dmpPtr->getBuffer(),   // inout: xzSliceForY
-            xzSliceForY_dmpPtr->getPitch(),     
-            xzSliceForYm1_dmpPtr->getBuffer(), // in:    xzSliceForYm1
-            xzSliceForYm1_dmpPtr->getPitch(), 
-            bestSimInYm1_dmpPtr->getBuffer(),  // in:    bestSimInYm1                        
-            out_volAgr_dmp.getBuffer(), 
-            out_volAgr_dmp.getBytesPaddedUpToDim(1), 
-            out_volAgr_dmp.getBytesPaddedUpToDim(0), 
-            volDim_, axisT_, 
-            sgmParams.stepXY, 
-            y, 
-            sgmParams.p1, 
-            sgmParams.p2Weighting,
-            ySign, 
-            filteringIndex,
-            roi);
+                for(int z = 1; z < volDimZ; ++z)
+                {
+                    const TSimAcc cst = ym1Acc(sycl::uint2(id[0], z));
+                    bestCst = sycl::min(bestCst, cst);
+                }
+                bestSimInYm1_acc(id[0]) = bestCst;
+            });
+        });
+
+        // Copy the 'y' plane from 'in_volSim_dmp' into 'xzSliceForY'
+        prerequisite = volumeCopyXZSlice(yAcc,
+                                         in_volSim_acc,
+                                         y,
+                                         VolXZ,
+                                         axisT,
+                                         queue, prerequisite);
+
+        prerequisite = queue.submit([&](sycl::handler& h) {
+            h.depends_on(prerequisite);
+
+            h.parallel_for(VolXZ, [=](sycl::id<2> id) {
+                const int x = id[0];
+                const int z = id[1];
+                sycl::uint3 v;
+                v[axisT.x()] = x;
+                v[axisT.y()] = y;
+                v[axisT.z()] = z;
+                const sycl::uint2 c(x, z);
+
+                // find texture offset
+                const int beginX = (axisT.x() == 0) ? roiXbegin : roiYbegin;
+                const int beginY = (axisT.x() == 0) ? roiYbegin : roiXbegin;
+
+                TSimAcc& sim_xz = yAcc(c);
+                float pathCost = 255.0f;
+
+                if((z >= 1) && (z < volDim.z() - 1))
+                {
+                    float P2 = 0;
+
+                    if(_P2 < 0)
+                    {
+                        // _P2 convention: use negative value to skip the use of deltaC.
+                        P2 = sycl::fabs(_P2);
+                    }
+                    else
+                    {
+                        const int imX0 = (beginX + v.x()) * step; // current
+                        const int imY0 = (beginY + v.y()) * step;
+
+                        const int imX1 = imX0 - ySign * step * (axisT.y() == 0); // M1
+                        const int imY1 = imY0 - ySign * step * (axisT.y() == 1);
+
+                        const sycl::float4 gcr0 = rcMipmapImage_acc.trilin(sycl::float2(float(imX0), float(imY0)), rcMipmapLevel).convert<float>();
+                        const sycl::float4 gcr1 = rcMipmapImage_acc.trilin(sycl::float2(float(imX1), float(imY1)), rcMipmapLevel).convert<float>();
+                        const float deltaC = sycl::distance(sycl::float3(gcr0.x(), gcr0.y(), gcr0.z()),
+                                                            sycl::float3(gcr1.x(), gcr1.y(), gcr1.z()));
+
+                        // sigmoid f(x) = i + (a - i) * (1 / ( 1 + e^(10 * (x - P2) / w)))
+                        // see: https://www.desmos.com/calculator/1qvampwbyx
+                        // best values found from tests: i = 80, a = 255, w = 80, P2 = 100
+                        // historical values: i = 15, a = 255, w = 80, P2 = 20
+                        P2 = sigmoid(80.f, 255.f, 80.f, _P2, deltaC);
+                    }
+
+                    const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
+                    const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z-1)); // M1: minus 1 over depths
+                    const TSimAcc pathCostMD   = ym1Acc(c);
+                    const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z+1)); // P1: plus 1 over depths
+                    const float minCost = multi_fminf(pathCostMD, pathCostMDM1 + P1, pathCostMDP1 + P1, bestCostInColM1 + P2);
+
+                    // if 'pathCostMD' is the minimal value of the depth
+                    pathCost = (sim_xz) + minCost - bestCostInColM1;
+                }
+
+                // fill the current slice with the new similarity score
+                sim_xz = TSimAcc(pathCost);
+
+#ifndef TSIM_USE_FLOAT
+                // clamp if TSim = uchar (TSimAcc = unsigned int)
+                pathCost = sycl::clamp(pathCost, 0.0f, 255.0f);
+#endif
+
+                // aggregate into the final output
+                TSim& volume_xyz = out_volAgr_acc(v);
+                const float val = (float(volume_xyz) * float(filteringIndex) + pathCost) / float(filteringIndex + 1);
+                volume_xyz = TSim(val);
+            });
+        });
 
         std::swap(xzSliceForYm1_dmpPtr, xzSliceForY_dmpPtr);
     }
-    
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+    return prerequisite;
 }
 
-void sycl_volumeOptimize(SyclDeviceMemoryPitched<TSim, 3>& out_volSimFiltered_dmp,
-                                  SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccA_dmp,
-                                  SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccB_dmp,
-                                  SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volAxisAcc_dmp,
-                                  const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp, 
-                                  const DeviceMipmapImage& rcDeviceMipmapImage,
-                                  const SgmParams& sgmParams, 
-                                  const int lastDepthIndex,
-                                  const ROI& roi,
-                                  sycl::queue queue, sycl::event prerequisite)
+sycl::event sycl_volumeOptimize(SyclDeviceMemoryPitched<TSim, 3>& out_volSimFiltered_dmp,
+                                SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccA_dmp,
+                                SyclDeviceMemoryPitched<TSimAcc, 2>& inout_volSliceAccB_dmp,
+                                SyclDeviceMemoryPitched<TSimAcc, 1>& inout_volAxisAcc_dmp,
+                                const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
+                                const DeviceMipmapImage& rcDeviceMipmapImage,
+                                const SgmParams& sgmParams,
+                                const int lastDepthIndex,
+                                const ROI& roi,
+                                sycl::queue& queue, sycl::event prerequisite)
 {
     // get R mipmap image level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(sgmParams.scale);
@@ -353,21 +762,21 @@ void sycl_volumeOptimize(SyclDeviceMemoryPitched<TSim, 3>& out_volSimFiltered_dm
     int npaths = 0;
     const auto updateAggrVolume = [&](const SyclSize<3>& axisT, bool invX)
     {
-        sycl_volumeAggregatePath(out_volSimFiltered_dmp, 
-                                 inout_volSliceAccA_dmp, 
-                                 inout_volSliceAccB_dmp,
-                                 inout_volAxisAcc_dmp,
-                                 in_volSim_dmp, 
-                                 rcDeviceMipmapImage,
-                                 rcLevelDim,
-                                 rcMipmapLevel,
-                                 axisT, 
-                                 sgmParams, 
-                                 lastDepthIndex,
-                                 npaths,
-                                 invX, 
-                                 roi,
-                                 stream);
+        prerequisite = sycl_volumeAggregatePath(out_volSimFiltered_dmp,
+                                                inout_volSliceAccA_dmp,
+                                                inout_volSliceAccB_dmp,
+                                                inout_volAxisAcc_dmp,
+                                                in_volSim_dmp,
+                                                rcDeviceMipmapImage,
+                                                rcLevelDim,
+                                                rcMipmapLevel,
+                                                axisT,
+                                                sgmParams,
+                                                lastDepthIndex,
+                                                npaths,
+                                                invX,
+                                                roi,
+                                                queue, prerequisite);
         npaths++;
     };
 
@@ -383,83 +792,340 @@ void sycl_volumeOptimize(SyclDeviceMemoryPitched<TSim, 3>& out_volSimFiltered_dm
         updateAggrVolume(axisT, false); // without transpose
         updateAggrVolume(axisT, true);  // with transpose of the last axis
     }
+    return prerequisite;
 }
 
-void sycl_volumeRetrieveBestDepth(SyclDeviceMemoryPitched<float2, 2>& out_sgmDepthThicknessMap_dmp,
-                                           SyclDeviceMemoryPitched<float2, 2>& out_sgmDepthSimMap_dmp,
-                                           const SyclDeviceMemoryPitched<float, 2>& in_depths_dmp, 
-                                           const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp, 
-                                           const int rcDeviceCameraParamsId,
-                                           const SgmParams& sgmParams, 
-                                           const Range& depthRange,
-                                           const ROI& roi, 
-                                           sycl::queue queue, sycl::event prerequisite)
+sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::float2, 2>& out_sgmDepthThicknessMap_dmp,
+                                               SyclDeviceMemoryPitched<sycl::float2, 2>& out_sgmDepthSimMap_dmp,
+                                               const SyclDeviceMemoryPitched<float, 1>& in_depths_dmp,
+                                               const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
+                                               const CameraParams& rcParams,
+                                               const SgmParams& sgmParams,
+                                               const Range& depthRange,
+                                               const ROI& roi,
+                                               sycl::queue& queue, sycl::event prerequisite)
 {
     // constant kernel inputs
     const int scaleStep = sgmParams.scale * sgmParams.stepXY;
     const float thicknessMultFactor = 1.f + float(sgmParams.depthThicknessInflate);
     const float maxSimilarity = float(sgmParams.maxSimilarity) * 254.f; // convert from (0, 1) to (0, 254)
+    const uint roiXbegin = roi.x.begin;
+    const uint roiYbegin = roi.y.begin;
+    const int volDimZ = int(in_volSim_dmp.getSize().z());
 
-    // kernel launch parameters
-    const dim3 block = getMaxPotentialBlockSize(volume_retrieveBestDepth_kernel);
-    const dim3 grid(divUp(roi.width(), block.x), divUp(roi.height(), block.y), 1);
-    
+    // Accessors
+    SyclDevicePitchedAccess out_sgmDepthThicknessMap_acc = SyclDevicePitchedAccess(out_sgmDepthThicknessMap_dmp);
+    SyclDevicePitchedAccess out_sgmDepthSimMap_acc = SyclDevicePitchedAccess(out_sgmDepthSimMap_dmp);
+    const SyclDevicePitchedAccess in_depths_acc = SyclDevicePitchedAccess(in_depths_dmp);
+    const SyclDevicePitchedAccess in_volSim_acc = SyclDevicePitchedAccess(in_volSim_dmp);
+
     // kernel execution
-    volume_retrieveBestDepth_kernel<<<grid, block, 0, stream>>>(
-        out_sgmDepthThicknessMap_dmp.getBuffer(),
-        out_sgmDepthThicknessMap_dmp.getBytesPaddedUpToDim(0),
-        out_sgmDepthSimMap_dmp.getBuffer(),
-        out_sgmDepthSimMap_dmp.getBytesPaddedUpToDim(0),
-        in_depths_dmp.getBuffer(),
-        in_depths_dmp.getBytesPaddedUpToDim(0),
-        in_volSim_dmp.getBuffer(),
-        in_volSim_dmp.getBytesPaddedUpToDim(1),
-        in_volSim_dmp.getBytesPaddedUpToDim(0),
-        rcDeviceCameraParamsId,
-        int(in_volSim_dmp.getSize().z()),
-        scaleStep,
-        thicknessMultFactor,
-        maxSimilarity,
-        depthRange,
-        roi);
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
 
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+        h.parallel_for(sycl::range(roi.width(), roi.height()), [=](sycl::id<2> id) {
+            const sycl::uint2 v = sycl::uint2(id[0], id[1]);
+
+            // corresponding image coordinates
+            const sycl::float2 pix = ((sycl::uint2(roiXbegin, roiYbegin) + v)*scaleStep).convert<float>();
+
+            // corresponding output depth/thickness pointer
+            sycl::float2& out_bestDepthThicknessRef = out_sgmDepthThicknessMap_acc(v);
+
+            // corresponding output depth/sim pointer or nullptr
+            sycl::float2& out_bestDepthSimRef = out_sgmDepthSimMap_acc(v);
+
+            // find the best depth plane index for the current pixel
+            // the best depth plane has the best similarity value
+            // - best possible similarity value is 0
+            // - worst possible similarity value is 254
+            // - invalid similarity value is 255
+            float bestSim = 255.f;
+            int bestZIdx = -1;
+
+            for(int vz = depthRange.begin; vz < depthRange.end; ++vz)
+            {
+                const sycl::uint3 v3 = sycl::uint3(v.x(), v.y(), vz);
+                const float simAtZ = in_volSim_acc(v3);
+
+                if(simAtZ < bestSim)
+                {
+                    bestSim = simAtZ;
+                    bestZIdx = vz;
+                }
+            }
+
+            // filtering out invalid values and values with a too bad score (above the user maximum similarity threshold)
+            // note: this helps to reduce following calculations and also the storage volume of the depth maps.
+            if((bestZIdx == -1) || (bestSim > maxSimilarity))
+            {
+                out_bestDepthThicknessRef[0] = -1.f; // invalid depth
+                out_bestDepthThicknessRef[1] = -1.f; // invalid thickness
+
+                out_bestDepthSimRef[0] = -1.f; // invalid depth
+                out_bestDepthSimRef[1] =  1.f; // worst similarity value
+
+                return;
+            }
+
+            // find best depth plane previous and next indexes
+            const int bestZIdx_m1 = sycl::max(0, bestZIdx - 1);           // best depth plane previous index
+            const int bestZIdx_p1 = sycl::min(volDimZ - 1, bestZIdx + 1); // best depth plane next index
+
+            // get best best depth current, previous and next plane depth values
+            // note: float3 struct is useful for depth interpolation
+            sycl::float3 depthPlanes;
+            depthPlanes.x() = in_depths_acc(bestZIdx_m1);  // best depth previous plane
+            depthPlanes.y() = in_depths_acc(bestZIdx);     // best depth plane
+            depthPlanes.z() = in_depths_acc(bestZIdx_p1);  // best depth next plane
+
+            const float bestDepth    = depthPlaneToDepth(rcParams, depthPlanes.y(), pix); // best depth
+            const float bestDepth_m1 = depthPlaneToDepth(rcParams, depthPlanes.x(), pix); // previous best depth
+            const float bestDepth_p1 = depthPlaneToDepth(rcParams, depthPlanes.z(), pix); // next best depth
+
+#ifdef ALICEVISION_DEPTHMAP_RETRIEVE_BEST_Z_INTERPOLATION
+            // with depth/sim interpolation
+            // note: disable by default
+
+            sycl::float3 sims;
+            sims.x() = in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_m1));
+            sims.y() = bestSim;
+            sims.z() = in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_p1));
+
+            // convert sims from (0, 255) to (-1, +1)
+            sims = (sims / 255.0f) * 2.0f - 1.0f;
+
+            // interpolation between the 3 depth planes candidates
+            const float refinedDepthPlane = refineDepthSubPixel(depthPlanes, sims);
+
+            const float out_bestDepth = depthPlaneToDepth(rcParams, refinedDepthPlane, pix);
+            const float out_bestSim = sims.y();
+#else
+            // without depth interpolation
+            const float out_bestDepth = bestDepth;
+            const float out_bestSim = (bestSim / 255.0f) * 2.0f - 1.0f; // convert from (0, 255) to (-1, +1)
+#endif
+
+            // compute output best depth thickness
+            // thickness is the maximum distance between output best depth and previous or next depth
+            // thickness can be inflate with thicknessMultFactor
+            const float out_bestDepthThickness = sycl::fmax(bestDepth_p1 - out_bestDepth, out_bestDepth - bestDepth_m1) * thicknessMultFactor;
+
+            // write output depth/thickness
+            out_bestDepthThicknessRef[0] = out_bestDepth;
+            out_bestDepthThicknessRef[1] = out_bestDepthThickness;
+
+            // write output depth/sim
+            out_bestDepthSimRef[0] = out_bestDepth;
+            out_bestDepthSimRef[1] = out_bestSim;
+        });
+    });
 }
 
-extern void sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<float2, 2>& out_refineDepthSimMap_dmp,
-                                       const SyclDeviceMemoryPitched<float2, 2>& in_sgmDepthPixSizeMap_dmp,
-                                       const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volSim_dmp, 
-                                       const RefineParams& refineParams, 
-                                       const ROI& roi, 
-                                       sycl::queue queue, sycl::event prerequisite)
+sycl::event sycl_volumeRetrieveBestDepthNoSim(SyclDeviceMemoryPitched<sycl::float2, 2>& out_sgmDepthThicknessMap_dmp,
+                                              const SyclDeviceMemoryPitched<float, 1>& in_depths_dmp,
+                                              const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
+                                              const CameraParams& rcParams,
+                                              const SgmParams& sgmParams,
+                                              const Range& depthRange,
+                                              const ROI& roi,
+                                              sycl::queue& queue, sycl::event prerequisite)
+{
+    // constant kernel inputs
+    const int scaleStep = sgmParams.scale * sgmParams.stepXY;
+    const float thicknessMultFactor = 1.f + float(sgmParams.depthThicknessInflate);
+    const float maxSimilarity = float(sgmParams.maxSimilarity) * 254.f; // convert from (0, 1) to (0, 254)
+    const uint roiXbegin = roi.x.begin;
+    const uint roiYbegin = roi.y.begin;
+    const int volDimZ = int(in_volSim_dmp.getSize().z());
+
+    // Accessors
+    SyclDevicePitchedAccess out_sgmDepthThicknessMap_acc = SyclDevicePitchedAccess(out_sgmDepthThicknessMap_dmp);
+    const SyclDevicePitchedAccess in_depths_acc = SyclDevicePitchedAccess(in_depths_dmp);
+    const SyclDevicePitchedAccess in_volSim_acc = SyclDevicePitchedAccess(in_volSim_dmp);
+
+    // kernel execution
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
+
+        h.parallel_for(sycl::range(roi.width(), roi.height()), [=](sycl::id<2> id) {
+            const sycl::uint2 v = sycl::uint2(id[0], id[1]);
+
+            // corresponding image coordinates
+            const sycl::float2 pix = ((sycl::uint2(roiXbegin, roiYbegin) + v)*scaleStep).convert<float>();
+
+            // corresponding output depth/thickness pointer
+            sycl::float2& out_bestDepthThicknessRef = out_sgmDepthThicknessMap_acc(v);
+
+            // find the best depth plane index for the current pixel
+            // the best depth plane has the best similarity value
+            // - best possible similarity value is 0
+            // - worst possible similarity value is 254
+            // - invalid similarity value is 255
+            float bestSim = 255.f;
+            int bestZIdx = -1;
+
+            for(int vz = depthRange.begin; vz < depthRange.end; ++vz)
+            {
+                const sycl::uint3 v3 = sycl::uint3(v.x(), v.y(), vz);
+                const float simAtZ = in_volSim_acc(v3);
+
+                if(simAtZ < bestSim)
+                {
+                    bestSim = simAtZ;
+                    bestZIdx = vz;
+                }
+            }
+
+            // filtering out invalid values and values with a too bad score (above the user maximum similarity threshold)
+            // note: this helps to reduce following calculations and also the storage volume of the depth maps.
+            if((bestZIdx == -1) || (bestSim > maxSimilarity))
+            {
+                out_bestDepthThicknessRef[0] = -1.f; // invalid depth
+                out_bestDepthThicknessRef[1] = -1.f; // invalid thickness
+
+                return;
+            }
+
+            // find best depth plane previous and next indexes
+            const int bestZIdx_m1 = sycl::max(0, bestZIdx - 1);           // best depth plane previous index
+            const int bestZIdx_p1 = sycl::min(volDimZ - 1, bestZIdx + 1); // best depth plane next index
+
+            // get best best depth current, previous and next plane depth values
+            // note: float3 struct is useful for depth interpolation
+            sycl::float3 depthPlanes;
+            depthPlanes.x() = in_depths_acc(bestZIdx_m1);  // best depth previous plane
+            depthPlanes.y() = in_depths_acc(bestZIdx);     // best depth plane
+            depthPlanes.z() = in_depths_acc(bestZIdx_p1);  // best depth next plane
+
+            const float bestDepth    = depthPlaneToDepth(rcParams, depthPlanes.y(), pix); // best depth
+            const float bestDepth_m1 = depthPlaneToDepth(rcParams, depthPlanes.x(), pix); // previous best depth
+            const float bestDepth_p1 = depthPlaneToDepth(rcParams, depthPlanes.z(), pix); // next best depth
+
+#ifdef ALICEVISION_DEPTHMAP_RETRIEVE_BEST_Z_INTERPOLATION
+            // with depth/sim interpolation
+            // note: disable by default
+
+            sycl::float3 sims;
+            sims.x() = in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_m1));
+            sims.y() = bestSim;
+            sims.z() = in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_p1));
+
+            // convert sims from (0, 255) to (-1, +1)
+            sims = (sims / 255.0f) * 2.0f - 1.0f;
+
+            // interpolation between the 3 depth planes candidates
+            const float refinedDepthPlane = refineDepthSubPixel(depthPlanes, sims);
+
+            const float out_bestDepth = depthPlaneToDepth(rcParams, refinedDepthPlane, pix);
+#else
+            // without depth interpolation
+            const float out_bestDepth = bestDepth;
+#endif
+
+            // compute output best depth thickness
+            // thickness is the maximum distance between output best depth and previous or next depth
+            // thickness can be inflate with thicknessMultFactor
+            const float out_bestDepthThickness = sycl::fmax(bestDepth_p1 - out_bestDepth, out_bestDepth - bestDepth_m1) * thicknessMultFactor;
+
+            // write output depth/thickness
+            out_bestDepthThicknessRef[0] = out_bestDepth;
+            out_bestDepthThicknessRef[1] = out_bestDepthThickness;
+        });
+    });
+}
+
+sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>& out_refineDepthSimMap_dmp,
+                                       const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
+                                       const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volSim_dmp,
+                                       const RefineParams& refineParams,
+                                       const ROI& roi,
+                                       sycl::queue& queue, sycl::event prerequisite)
 {
     // constant kernel inputs
     const int halfNbSamples = refineParams.nbSubsamples * refineParams.halfNbDepths;
+    const int halfNbDepths = refineParams.halfNbDepths;
+    const int samplesPerPixSize = refineParams.nbSubsamples;
     const float twoTimesSigmaPowerTwo = float(2.0 * refineParams.sigma * refineParams.sigma);
+    const int volDimZ = in_volSim_dmp.getSize().z();
 
-    // kernel launch parameters
-    const dim3 block = getMaxPotentialBlockSize(volume_refineBestDepth_kernel);
-    const dim3 grid(divUp(roi.width(), block.x), divUp(roi.height(), block.y), 1);
+    // Accessors
+    SyclDevicePitchedAccess out_refineDepthSimMap_acc = SyclDevicePitchedAccess(out_refineDepthSimMap_dmp);
+    const SyclDevicePitchedAccess in_sgmDepthPixSizeMap_acc = SyclDevicePitchedAccess(in_sgmDepthPixSizeMap_dmp);
+    const SyclDevicePitchedAccess in_volSim_acc = SyclDevicePitchedAccess(in_volSim_dmp);
 
     // kernel execution
-    volume_refineBestDepth_kernel<<<grid, block, 0, stream>>>(
-        out_refineDepthSimMap_dmp.getBuffer(),
-        out_refineDepthSimMap_dmp.getBytesPaddedUpToDim(0),
-        in_sgmDepthPixSizeMap_dmp.getBuffer(),
-        in_sgmDepthPixSizeMap_dmp.getBytesPaddedUpToDim(0),
-        in_volSim_dmp.getBuffer(),
-        in_volSim_dmp.getBytesPaddedUpToDim(1),
-        in_volSim_dmp.getBytesPaddedUpToDim(0),
-        int(in_volSim_dmp.getSize().z()),
-        refineParams.nbSubsamples,  // number of samples between two depths
-        halfNbSamples,              // number of samples (in front and behind mid depth)
-        refineParams.halfNbDepths,  // number of depths  (in front and behind mid depth)
-        twoTimesSigmaPowerTwo,
-        roi);
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
 
-    // check cuda last error
-    CHECK_CUDA_ERROR();
+        h.parallel_for(sycl::range(roi.width(), roi.height()), [=](sycl::id<2> id) {
+            const sycl::uint2 v = sycl::uint2(id[0], id[1]);
+
+            // corresponding input sgm depth/pixSize (middle depth)
+            const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(v);
+
+            // corresponding output depth/sim pointer
+            sycl::float2& out_bestDepthSimRef = out_refineDepthSimMap_acc(v);
+
+            // sgm depth (middle depth) invalid or masked
+            if(in_sgmDepthPixSize.x() <= 0.0f)
+            {
+                out_bestDepthSimRef[0] = in_sgmDepthPixSize.x();  // -1 (invalid) or -2 (masked)
+                out_bestDepthSimRef[1] = 1.0f;                    // similarity between (-1, +1)
+                return;
+            }
+
+            // find best z sample per pixel
+            float bestSampleSim = 0.f;      // all sample sim <= 0.f
+            int bestSampleOffsetIndex = 0;  // default is middle depth (SGM)
+
+            // sliding gaussian window
+            for(int sample = -halfNbSamples; sample <= halfNbSamples; ++sample)
+            {
+                float sampleSim = 0.f;
+
+                for(int vz = 0; vz < volDimZ; ++vz)
+                {
+                    const int rz = (vz - halfNbDepths);    // relative depth index offset
+                    const int zs = rz * samplesPerPixSize; // relative sample offset
+
+                    // get the inverted similarity sum value
+                    // best value is the HIGHEST
+                    // worst value is 0
+                    const float invSimSum = in_volSim_acc(sycl::uint3(v.x(), v.y(), vz));
+
+                    // reverse the inverted similarity sum value
+                    // best value is the LOWEST
+                    // worst value is 0
+                    const float simSum = -invSimSum;
+
+                    // apply gaussian
+                    // see: https://www.desmos.com/calculator/ribalnoawq
+                    sampleSim += simSum * sycl::exp(-((zs - sample) * (zs - sample)) / twoTimesSigmaPowerTwo);
+                }
+
+                if(sampleSim < bestSampleSim)
+                {
+                    bestSampleOffsetIndex = sample;
+                    bestSampleSim = sampleSim;
+                }
+            }
+
+            // compute sample size
+            const float sampleSize = in_sgmDepthPixSize.y() / samplesPerPixSize; // input sgm pixSize / samplesPerPixSize
+
+            // compute sample size offset from z center
+            const float sampleSizeOffset = bestSampleOffsetIndex * sampleSize;
+
+            // compute best depth
+            // input sgm depth (middle depth) + sample size offset from z center
+            const float bestDepth = in_sgmDepthPixSize.x() + sampleSizeOffset;
+
+            // write output best depth/sim
+            out_bestDepthSimRef[0] = bestDepth;
+            out_bestDepthSimRef[1] = bestSampleSim;
+        });
+    });
 }
 
 } // namespace depthMap

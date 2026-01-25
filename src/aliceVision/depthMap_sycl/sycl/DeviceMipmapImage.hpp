@@ -83,7 +83,6 @@ class MipmapImageAccess
 private:
     inline sycl::float2 textureToImageCoords(sycl::float2 tex_coords, unsigned int level) const {
         sycl::float2 offset{0};
-#pragma unroll
         for(unsigned int downscale = 1; downscale<=level; downscale++)
         {
             tex_coords *= 0.5;

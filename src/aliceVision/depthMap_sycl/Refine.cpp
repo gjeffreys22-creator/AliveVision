@@ -209,6 +209,9 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
     // get R device mipmap image from cache
     const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue);
 
+    // construct R image params
+    const CameraParams rcParams = getCameraParameters(tile.rc, _refineParams.scale, _mp);
+
     // compute for each RcTc each similarity value for each depth to refine
     // sum the inverted / filtered similarity value, best value is the HIGHEST
     std::vector<sycl::event> rcTcComputed(tile.refineTCams.size());
@@ -219,19 +222,22 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
         // get T device mipmap image from cache
         const DeviceMipmapImage& tcDeviceMipmapImage = deviceCache.requestMipmapImage(tc, _mp, _queue);
 
+        // construct T image params
+        const CameraParams tcParams = getCameraParameters(tc, _refineParams.scale, _mp);
+
         ALICEVISION_LOG_DEBUG(tile << "Refine similarity volume:" << std::endl
                                    << "\t- rc: " << tile.rc << std::endl
                                    << "\t- tc: " << tc << " (" << (tci + 1) << "/" << tile.refineTCams.size() << ")" << std::endl
                                    << "\t- tile range x: [" << downscaledRoi.x.begin << " - " << downscaledRoi.x.end << "]" << std::endl
                                    << "\t- tile range y: [" << downscaledRoi.y.begin << " - " << downscaledRoi.y.end << "]" << std::endl);
-
-        rcTcComputed.at(tci) = sycl_volumeRefineSimilarity(
+        if (_refineParams.useSgmNormalMap)
+        {
+            rcTcComputed.at(tci) = sycl_volumeRefineSimilarityNormal(
                                     _volumeRefineSim_dmp,
                                     _sgmDepthPixSizeMap_dmp,
-                                    (_refineParams.useSgmNormalMap) ? &_sgmNormalMap_dmp : nullptr,
-                                    tile.rc,
-                                    tc,
-                                    _mp,
+                                    _sgmNormalMap_dmp,
+                                    rcParams,
+                                    tcParams,
                                     rcDeviceMipmapImage,
                                     tcDeviceMipmapImage,
                                     _refineParams,
@@ -239,6 +245,22 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
                                     downscaledRoi,
                                     _queue,
                                     prerequisite);
+        }
+        else
+        {
+            rcTcComputed.at(tci) = sycl_volumeRefineSimilarityNoNormal(
+                                    _volumeRefineSim_dmp,
+                                    _sgmDepthPixSizeMap_dmp,
+                                    rcParams,
+                                    tcParams,
+                                    rcDeviceMipmapImage,
+                                    tcDeviceMipmapImage,
+                                    _refineParams,
+                                    depthRange,
+                                    downscaledRoi,
+                                    _queue,
+                                    prerequisite);
+        }
     }
 
     // export intermediate volume information (if requested by user)

@@ -445,15 +445,15 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     Type* getBuffer() { return buffer; }
     sycl::queue& getQueue() { return queue; }
 
-    const Type* getBuffer() const { return buffer; }
+    Type* const getBuffer() const { return buffer; }
     const sycl::queue& getQueue() const { return queue; }
 
     inline unsigned char* getBytePtr() { return (unsigned char*)buffer; }
     inline const unsigned char* getBytePtr() const { return (unsigned char*)buffer; }
 
     // We use a XZY layout so these functions can work
-    inline const Type* sliceY(unsigned int y) const { return this->buffer[y*this->_dims.x()*this->_dims.z()]; }
-    inline Type* sliceY(unsigned int y) { return this->buffer[y*this->_dims.x()*this->_dims.z()]; }
+    inline const Type* sliceY(unsigned int y) const { return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]); }
+    inline Type* sliceY(unsigned int y) { return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]); }
 
     bool allocate(const SyclSize<Dim>& size)
     {
@@ -486,7 +486,7 @@ template<class Type, unsigned Dim>
 class SyclDevicePitchedAccessBase
 {
 protected:
-    const Type* buffer;
+    Type* const buffer;
     const sycl::vec<uint, Dim> _dims;
 
     explicit SyclDevicePitchedAccessBase(const SyclDeviceMemoryPitched<Type, Dim>& owner) :
@@ -529,14 +529,9 @@ public:
         return this->operator()(rounded);
     };
 
-    inline const Type& operator()(sycl::vec<unsigned int, 1> coords) const
+    inline Type& operator()(unsigned int coords) const
     {
-        return this->buffer[coords];
-    };
-
-    inline Type& operator()(sycl::vec<unsigned int, 1> coords)
-    {
-        return this->buffer[coords];
+        return *(this->buffer + coords);
     };
 };
 
@@ -587,16 +582,11 @@ public:
         return this->operator()(rounded);
     };
 
-    inline const Type& operator()(sycl::vec<unsigned int, 2> coords) const
+    inline Type& operator()(sycl::vec<unsigned int, 2> coords) const
     {
-        return this->buffer[coords.x()+
-                            coords.y()*this->_dims.x()];
-    };
-
-    inline Type& operator()(sycl::vec<unsigned int, 2> coords)
-    {
-        return this->buffer[coords.x()+
-                            coords.y()*this->_dims.x()];
+        return *(this->buffer +
+                 coords.x() +
+                 coords.y()*this->_dims.x());
     };
 };
 
@@ -629,14 +619,9 @@ public:
         return this->operator()(rounded);
     };
 
-    inline const Type& operator()(sycl::vec<unsigned int, 3> coords) const
+    inline Type& operator()(sycl::vec<unsigned int, 3> coords) const
     {
-        return this->buffer[getIndex(coords)];
-    };
-
-    inline Type& operator()(sycl::vec<unsigned int, 3> coords)
-    {
-        return this->buffer[getIndex(coords)];
+        return *(this->buffer + getIndex(coords));
     };
 };
 

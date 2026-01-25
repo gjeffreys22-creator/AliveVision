@@ -59,7 +59,7 @@ static PatchPattern& getGlobalPatchPattern() {
  * @brief Build user custom patch pattern singelton
  * @param[in] patchParams the user custom patch pattern parameters
  */
-void buildCustomPatchPattern(const CustomPatchPatternParams& patchParams)
+void inline buildCustomPatchPattern(const CustomPatchPatternParams& patchParams)
 {
     // check at least one patch subpart
     if (patchParams.subpartsParams.empty())
