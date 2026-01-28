@@ -125,7 +125,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
     const bool useConsistentScale = sgmParams.useCustomPatchPattern;
     const float invGammaC = (1.f / float(sgmParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(sgmParams.gammaP)); // inverted gammaP
-    const PatchPattern& patchPattern = getGlobalPatchPattern();
+    const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
     // kernel launch
     return queue.submit([&](sycl::handler& h) {
@@ -263,7 +263,7 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
     const bool useConsistentScale = refineParams.useCustomPatchPattern;
     const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
-    const PatchPattern& patchPattern = getGlobalPatchPattern();
+    const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
     // kernel launch
     return queue.submit([&](sycl::handler& h) {
@@ -420,7 +420,7 @@ sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefi
     const bool useConsistentScale = refineParams.useCustomPatchPattern;
     const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
-    const PatchPattern& patchPattern = getGlobalPatchPattern();
+    const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
     // kernel launch
     return queue.submit([&](sycl::handler& h) {

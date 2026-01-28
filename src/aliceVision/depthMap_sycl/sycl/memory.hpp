@@ -413,30 +413,31 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
           queue(queue)
     {}
 
-    explicit SyclDeviceMemoryPitched(const SyclSize<Dim>& size, sycl::queue& queue) : queue(queue) { allocate(size); }
+    explicit SyclDeviceMemoryPitched(const SyclSize<Dim>& size, bool& allocSuccess, sycl::queue& queue) : buffer(nullptr), queue(queue)
+    { allocSuccess &= allocate(size); }
 
-    explicit SyclDeviceMemoryPitched(const SyclHostMemoryHeap<Type, Dim>& rhs, sycl::queue) : queue(queue)
+    explicit SyclDeviceMemoryPitched(const SyclHostMemoryHeap<Type, Dim>& rhs, bool& allocSuccess, sycl::queue) : queue(queue)
     {
-        allocate(rhs.getSize());
-        copyFrom(rhs);
+        allocSuccess &= allocate(rhs.getSize());
+        if (!allocSuccess) copyFrom(rhs);
     }
 
     ~SyclDeviceMemoryPitched() { deallocate(); }
 
-    SyclDeviceMemoryPitched<Type, Dim>& operator=(const SyclDeviceMemoryPitched<Type, Dim>& rhs)
-    {
-        if (buffer == nullptr)
-        {
-            allocate(rhs.getSize());
-        }
-        else if (this->getSize() != rhs.getSize())
-        {
-            deallocate();
-            allocate(rhs.getSize());
-        }
-        copyFrom(rhs);
-        return *this;
-    }
+    // SyclDeviceMemoryPitched<Type, Dim>& operator=(const SyclDeviceMemoryPitched<Type, Dim>& rhs, bool& allocSuccess)
+    // {
+    //     if (buffer == nullptr)
+    //     {
+    //         allocSuccess &= allocate(rhs.getSize());
+    //     }
+    //     else if (this->getSize() != rhs.getSize())
+    //     {
+    //         deallocate();
+    //         allocSuccess &= allocate(rhs.getSize());
+    //     }
+    //     if (!allocSuccess) copyFrom(rhs);
+    //     return *this;
+    // }
 
     // see below with copy() functions
     sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);

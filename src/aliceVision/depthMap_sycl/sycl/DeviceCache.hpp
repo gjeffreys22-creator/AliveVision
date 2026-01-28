@@ -83,9 +83,6 @@ class DeviceCache
      */
     struct SingleDeviceCache
     {
-        SingleDeviceCache(sycl::queue& queue);
-        ~SingleDeviceCache() = default;
-
         std::map<int, std::pair<std::unique_ptr<DeviceMipmapImage>, std::atomic<int>>> mipmaps;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
     };
     std::map<sycl::queue*, std::unique_ptr<SingleDeviceCache>> _cachePerDevice;  // <sycl::queue address, SingleDeviceCachePtr>

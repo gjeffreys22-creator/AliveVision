@@ -52,22 +52,29 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
             // fullsize roi
             const ROI roi(0, _mp.getWidth(rc), 0, _mp.getHeight(rc));
 
+            // keep track of memory success
+            bool allocSuccess = true;
+
+            // allocate normal map buffer in device memory
+            SyclDeviceMemoryPitched<sycl::float3, 2> out_normalMap_dmp({size_t(width), size_t(height)}, allocSuccess, queue);
+
             // copy input depth map into depth/sim map in device memory
             // note: we don't need similarity for normal map computation
             //       we use depth/sim map in order to avoid code duplication
-            SyclDeviceMemoryPitched<sycl::float2, 2> in_depthSimMap_dmp({size_t(width), size_t(height)}, queue);
+            SyclDeviceMemoryPitched<sycl::float2, 2> in_depthSimMap_dmp(out_normalMap_dmp.getSize(), allocSuccess, queue);
+
+            if (!allocSuccess) ALICEVISION_THROW_ERROR("Not enough device memory to compute normal map!")
+
             {
                 SyclHostMemoryHeap<sycl::float2, 2> in_depthSimMap_hmh(in_depthSimMap_dmp.getSize(), queue);
 
+#pragma omp parallel for
                 for (int x = 0; x < width; ++x)
                     for (int y = 0; y < height; ++y)
                         in_depthSimMap_hmh(size_t(x), size_t(y)) = sycl::float2(in_depthMap(y, x), 1.f);
 
                 in_depthSimMap_dmp.copyFrom(in_depthSimMap_hmh, sycl::event()).wait();
             }
-
-            // allocate normal map buffer in device memory
-            SyclDeviceMemoryPitched<sycl::float3, 2> out_normalMap_dmp(in_depthSimMap_dmp.getSize(), queue);
 
             // compute normal map synchronosly
             sycl_depthSimMapComputeNormal(out_normalMap_dmp, in_depthSimMap_dmp, rc, _mp, 1 /*step*/, roi, queue, sycl::event()).wait();

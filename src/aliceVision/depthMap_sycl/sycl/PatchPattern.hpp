@@ -41,25 +41,35 @@ struct PatchPatternSubpart
  * @struct PatchPattern
  * @brief Support class to reppresent a patch pattern
  */
-struct PatchPattern
+class PatchPattern
 {
+public:
     PatchPatternSubpart subparts[ALICEVISION_DEVICE_PATCH_MAX_SUBPARTS];  //< patch pattern subparts (one similarity per subpart)
-    int nbSubparts;                                                       //< patch pattern number of subparts (>0)
-};
+    int nbSubparts; //< patch pattern number of subparts (>0)
 
-/**
- * @brief helper func to always get the same Patch Pattern
- */
-static PatchPattern& getGlobalPatchPattern() {
-    static PatchPattern instance;
-    return instance;
-}
+    // Singleton, no copy operator
+    void operator=(PatchPattern const&) = delete;
+
+    // Default destructor
+    ~PatchPattern() = default;
+
+    /**
+     * @brief helper func to always get the same Patch Pattern
+     */
+    static PatchPattern& getGlobalPatchPattern() {
+        static PatchPattern instance;
+        return instance;
+    }
+private:
+    // Singleton, private default constructor
+    PatchPattern() = default;
+};
 
 /**
  * @brief Build user custom patch pattern singelton
  * @param[in] patchParams the user custom patch pattern parameters
  */
-void inline buildCustomPatchPattern(const CustomPatchPatternParams& patchParams)
+inline void buildCustomPatchPattern(const CustomPatchPatternParams& patchParams)
 {
     // check at least one patch subpart
     if (patchParams.subpartsParams.empty())
@@ -151,7 +161,7 @@ void inline buildCustomPatchPattern(const CustomPatchPatternParams& patchParams)
     }
 
     // Global patch pattern ref
-    PatchPattern& patchPattern = getGlobalPatchPattern();
+    PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
     // set true number of subparts
     patchPattern.nbSubparts = nbSubparts;
