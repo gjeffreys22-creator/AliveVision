@@ -1,3 +1,28 @@
+# Sycl sources
+set(depthMap_sycl_sources
+    sycl/planeSweeping/deviceSimilarityVolume.cpp
+    sycl/DeviceCache.cpp
+)
+# Sycl sources
+set(depthMap_sycl_headers
+    sycl/planeSweeping/deviceSimilarityVolume.hpp
+    sycl/DeviceCache.hpp
+)
+
+# Sources
+set(depthMap_files_sources
+    computeOnMultiDevices.cpp
+    CustomPatchPatternParams.cpp
+    DepthMapEstimator.cpp
+    depthMapUtils.cpp
+    NormalMapEstimator.cpp
+    Refine.cpp
+    Sgm.cpp
+    SgmDepthList.cpp
+    volumeIO.cpp
+    ${depthMap_sycl_sources}
+)
+
 # Headers
 set(depthMap_files_headers
     BufPtr.hpp
@@ -14,25 +39,7 @@ set(depthMap_files_headers
     SgmParams.hpp
     Tile.hpp
     volumeIO.hpp
-)
-
-# Sycl sources
-set(depthMap_sycl_sources
-    sycl/planeSweeping/deviceSimilarityVolume.cpp
-)
-
-# Sources
-set(depthMap_files_sources
-    computeOnMultiDevices.cpp
-    CustomPatchPatternParams.cpp
-    DepthMapEstimator.cpp
-    depthMapUtils.cpp
-    NormalMapEstimator.cpp
-    Refine.cpp
-    Sgm.cpp
-    SgmDepthList.cpp
-    volumeIO.cpp
-    ${depthMap_sycl_sources}
+    ${depthMap_sycl_headers}
 )
 
 alicevision_add_library(aliceVision_depthMap

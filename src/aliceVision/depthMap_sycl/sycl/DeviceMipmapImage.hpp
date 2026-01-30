@@ -23,7 +23,7 @@ class DeviceMipmapImage
     DeviceMipmapImage() = delete;
 
     // destructor
-    ~DeviceMipmapImage();
+    ~DeviceMipmapImage() = default;
 
     // this class handles unique data, no copy constructor
     DeviceMipmapImage(DeviceMipmapImage const&) = delete;
@@ -32,11 +32,15 @@ class DeviceMipmapImage
     void operator=(DeviceMipmapImage const&) = delete;
 
     /**
-     * @brief Create the DeviceMipmapImage from an host-sided image buffer.
+     * @brief Create the DeviceMipmapImage from a device-sided image buffer.
      * @param[in] in_img_hmh the input image buffer in host memory
      * @param[in] minDownscale the first downscale level of the mipmap image (level 0)
+     * @param[in] maxDownscale the last downscale level of the mipmap image
+     * @param[inout] allocSuccess whether we had enough memory to complete the op
+     * @param[in] queue the queue associated with the device
+     * @param[inout] depends the event to synchronize after, which will be replaced with an event reppresenting the end of the construction
      */
-    DeviceMipmapImage(const SyclHostMemoryHeap<SyclRGBA, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocation_success);
+    DeviceMipmapImage(const SyclHostMemoryHeap<SyclRGBA, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue, sycl::event& depends);
 
     /**
      * @brief Get the corresponding mipmap image level of the given downscale
@@ -67,6 +71,7 @@ class DeviceMipmapImage
     inline size_t getWidth() const { return _width; }
     inline size_t getHeight() const { return _height; }
     inline const SyclDeviceMemoryPitched<SyclRGBA, 2>& getImage() const { return mipmapImage; }
+    inline SyclDeviceMemoryPitched<SyclRGBA, 2>& getImage() { return mipmapImage; }
 
   private:
     // private members

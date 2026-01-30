@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <memory>
-
 #include <aliceVision/mvsUtils/MultiViewParams.hpp>
 #include <aliceVision/mvsUtils/ImagesCache.hpp>
 #include <aliceVision/depthMap_sycl/sycl/DeviceMipmapImage.hpp>
@@ -38,7 +36,7 @@ class DeviceCache
      * @brief Clear the current device cache.
      * @param[in] queue the queue to identify sycl device/context pair
      */
-    void clear(sycl::queue& queue);
+    void clear(const sycl::queue& queue);
 
     /**
      * @brief Add a mipmap image in current device cache.
@@ -49,12 +47,13 @@ class DeviceCache
      * @param[in] mp the multi-view parameters
      * @param[in] queue the queue to identify sycl device/context pair
      */
-    bool addMipmapImage(int camId,
-                        int minDownscale,
-                        int maxDownscale,
-                        mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>& imageCache,
-                        const mvsUtils::MultiViewParams& mp,
-                        sycl::queue& queue);
+    sycl::event addMipmapImage(int camId,
+                               int minDownscale,
+                               int maxDownscale,
+                               mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>& imageCache,
+                               const mvsUtils::MultiViewParams& mp,
+                               bool& allocSuccess,
+                               sycl::queue& queue, sycl::event prerequisite);
 
     /**
      * @brief Request a mipmap image in current device cache.
@@ -63,7 +62,7 @@ class DeviceCache
      * @param[in] queue the queue to identify sycl device/context pair
      * @return DeviceMipmapImage
      */
-    const DeviceMipmapImage& requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, sycl::queue& queue);
+    const DeviceMipmapImage& requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::queue& queue);
 
     /**
      * @brief Reduce user count of a MipmapImage, and free it's memory if it has no users
@@ -83,11 +82,9 @@ class DeviceCache
      */
     struct SingleDeviceCache
     {
-        std::map<int, std::pair<std::unique_ptr<DeviceMipmapImage>, std::atomic<int>>> mipmaps;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
+        std::map<int, std::pair<DeviceMipmapImage, int>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
     };
-    std::map<sycl::queue*, std::unique_ptr<SingleDeviceCache>> _cachePerDevice;  // <sycl::queue address, SingleDeviceCachePtr>
-
-    // private methods
+    std::map<uintptr_t, SingleDeviceCache> _cachePerDevice;  // <sycl::queue address, SingleDeviceCache>
 
     // Singleton, private default constructor
     DeviceCache() = default;
@@ -96,10 +93,10 @@ class DeviceCache
     ~DeviceCache() = default;
 
     /**
-     * @brief Get the SingleDeviceCache associated to the current cudaDeviceId
+     * @brief Get the SingleDeviceCache associated to the current queue
      * @return SingleDeviceCache
      */
-    SingleDeviceCache& getCurrentDeviceCache();
+    SingleDeviceCache& getCurrentDeviceCache(const sycl::queue& queue);
 };
 
 }  // namespace depthMap
