@@ -223,12 +223,12 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             bool success = true;
 
             // add Sgm R camera to Device cache
-            tileProcessed = deviceCache.addMipmapImage(tile.rc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue, tileProcessed);
+            deviceCache.addMipmapImage(tile.rc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
 
             // add Sgm T cameras to Device cache
             for (const int tc : tile.sgmTCams)
             {
-                tileProcessed = deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue, tileProcessed);
+                deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
             }
 
             // allocate sgm object
@@ -239,7 +239,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 // add Refine T cameras to Device cache
                 for (const int tc : tile.refineTCams)
                 {
-                    tileProcessed = deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue, tileProcessed);
+                    deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
                 }
                 // allocate refine object
                 refinePerTile.emplace_back(_mp, _tileParams, _refineParams, success, queue);

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <aliceVision/numeric/numeric.hpp>
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
 
 namespace aliceVision {
@@ -38,9 +39,8 @@ class DeviceMipmapImage
      * @param[in] maxDownscale the last downscale level of the mipmap image
      * @param[inout] allocSuccess whether we had enough memory to complete the op
      * @param[in] queue the queue associated with the device
-     * @param[inout] depends the event to synchronize after, which will be replaced with an event reppresenting the end of the construction
      */
-    DeviceMipmapImage(const SyclHostMemoryHeap<SyclRGBA, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue, sycl::event& depends);
+    DeviceMipmapImage(const SyclHostMemoryHeap<SyclRGBA, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue);
 
     /**
      * @brief Get the corresponding mipmap image level of the given downscale
@@ -70,6 +70,7 @@ class DeviceMipmapImage
 
     inline size_t getWidth() const { return _width; }
     inline size_t getHeight() const { return _height; }
+    inline unsigned int getLevels() const { return _levels; }
     inline const SyclDeviceMemoryPitched<SyclRGBA, 2>& getImage() const { return mipmapImage; }
     inline SyclDeviceMemoryPitched<SyclRGBA, 2>& getImage() { return mipmapImage; }
 
@@ -77,37 +78,38 @@ class DeviceMipmapImage
     // private members
 
     SyclDeviceMemoryPitched<SyclRGBA, 2> mipmapImage;   //< texture in device memory
-    unsigned int _minDownscale = 0;                     //< the min downscale factor (must be power of two), first downscale level
-    unsigned int _maxDownscale = 0;                     //< the max downscale factor (must be power of two), last downscale level
-    size_t _width = 0;                                  //< original image buffer width (no downscale)
-    size_t _height = 0;                                 //< original image buffer height (no downscale)
+    unsigned int _minDownscale;                         //< the min downscale factor (must be power of two), first downscale level
+    unsigned int _maxDownscale;                         //< the max downscale factor (must be power of two), last downscale level
+    unsigned int _levels;                               //< the total number of mipmap levels
+    size_t _width;                                      //< original image buffer width (no downscale)
+    size_t _height;                                     //< original image buffer height (no downscale)
 };
 
 class MipmapImageAccess
 {
 private:
     inline sycl::float2 textureToImageCoords(sycl::float2 tex_coords, unsigned int level) const {
-        sycl::float2 offset{0};
-        for(unsigned int downscale = 1; downscale<=level; downscale++)
+        unsigned int xoffset = 0;
+        unsigned int yoffset = 0;
+        tex_coords *= sycl::exp2(-float(level)); // tex_coords *= 0.5^level
+        for(unsigned int downscale = 0; downscale<level; downscale++)
         {
-            tex_coords *= 0.5;
             if(downscale & 1)
             {
                 // Odd downscale
-                offset += sycl::float2(float(_width/2^(downscale-1)), 0);
+                xoffset += divideRoundUp(uint(_width), 2^(downscale-1));
             }
             else
             {
                 // Even downscale
-                offset += sycl::float2(0, float(_height/2^(downscale-1)));
+                yoffset += divideRoundUp(uint(_height), 2^(downscale-1));
             }
         }
-        return tex_coords+offset;
+        return tex_coords+sycl::float2(float(xoffset), float(yoffset));
     };
 public:
     explicit MipmapImageAccess(const DeviceMipmapImage& owner) :
-        _minDownscale(owner.getMinDownscale()),
-        _maxDownscale(owner.getMaxDownscale()),
+        _levels(owner.getLevels()),
         _width(owner.getWidth()),
         _height(owner.getHeight()),
         mipmapAcc(SyclDevicePitchedAccess(owner.getImage()))
@@ -118,23 +120,25 @@ public:
      * @param coords unnormalized xy + level to sample
      */
     inline const SyclRGBA trilin(sycl::float2 coords, float level) const {
-        const float levelUp = sycl::floor(level);
-        const float levelDown = sycl::ceil(level);
+        if (level >= _levels) return mipmapAcc.sample_lin(textureToImageCoords(coords, _levels));
+        else if (level <= 0.f) return mipmapAcc.sample_lin(textureToImageCoords(coords, 0.f));
+        else [[likely]]
+        {
+            const float levelUp = sycl::floor(level);
+            const float levelDown = sycl::ceil(level);
 
-        const SyclRGBA valueUp = mipmapAcc.sample_lin(textureToImageCoords(coords, int(levelUp)));
-        const SyclRGBA valueDown = mipmapAcc.sample_lin(textureToImageCoords(coords, int(levelDown)));
+            const SyclRGBA valueUp = mipmapAcc.sample_lin(textureToImageCoords(coords, int(levelUp)));
+            const SyclRGBA valueDown = mipmapAcc.sample_lin(textureToImageCoords(coords, int(levelDown)));
 
-        return sycl::mix(valueUp, valueDown, level-levelUp);
+            return sycl::mix(valueUp, valueDown, level-levelUp);
+        }
     }
 
 private:
     // private members
-
-    const unsigned int _minDownscale = 0;                    //< the min downscale factor (must be power of two), first downscale level
-    const unsigned int _maxDownscale = 0;                    //< the max downscale factor (must be power of two), last downscale level
-    const unsigned int _levels = 0;                          //< the number of downscale levels in the mipmapped array
-    const size_t _width = 0;                                 //< original image buffer width (no downscale)
-    const size_t _height = 0;                                //< original image buffer height (no downscale)
+    const unsigned int _levels;                          //< downscale levels
+    const unsigned int _width;                                 //< original image buffer width (no downscale)
+    const unsigned int _height;                                //< original image buffer height (no downscale)
     const SyclDevicePitchedAccess<SyclRGBA, 2> mipmapAcc;    //< accessor in device memory
 };
 

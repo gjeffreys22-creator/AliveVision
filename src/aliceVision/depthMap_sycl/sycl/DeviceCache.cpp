@@ -47,13 +47,13 @@ DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::q
     return it->second;
 }
 
-sycl::event DeviceCache::addMipmapImage(int camId,
-                                        int minDownscale,
-                                        int maxDownscale,
-                                        mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>& imageCache,
-                                        const mvsUtils::MultiViewParams& mp,
-                                        bool& allocSuccess,
-                                        sycl::queue& queue, sycl::event prerequisite)
+void DeviceCache::addMipmapImage(int camId,
+                                 int minDownscale,
+                                 int maxDownscale,
+                                 mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>& imageCache,
+                                 const mvsUtils::MultiViewParams& mp,
+                                 bool& allocSuccess,
+                                 sycl::queue& queue)
 {
     // get current device cache
     SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
@@ -67,7 +67,6 @@ sycl::event DeviceCache::addMipmapImage(int camId,
     {
         ALICEVISION_LOG_TRACE("Add mipmap image on device cache: already on cache (id: " << camId << ", view id: " << viewId << ").");
         mipmap_ctd->second.second++; // aument user counter
-        return prerequisite;  // nothing else to do, return noop
     }
 
     ALICEVISION_LOG_TRACE("Add mipmap image on device cache (id: " << camId << ", view id: " << viewId << ").");
@@ -80,6 +79,7 @@ sycl::event DeviceCache::addMipmapImage(int camId,
     SyclHostMemoryHeap<SyclRGBA, 2> img_hmh(imgSize, queue);
 
     // copy image from imageCache to SYCL device-side image buffer
+#ifdef ALICEVISION_DEPTHMAP_TEXTURE_USE_HALF
 #pragma omp parallel for
     for (int y = 0; y < imgSize.y(); ++y)
     {
@@ -88,20 +88,17 @@ sycl::event DeviceCache::addMipmapImage(int camId,
             const image::RGBAfColor& floatRGBA = (*img)(y, x);
             SyclRGBA& syclRGBA = img_hmh(x, y);
 
-#ifdef ALICEVISION_DEPTHMAP_TEXTURE_USE_HALF
             // explicit float to half conversion
-            syclRGBA.r() = sycl::half(floatRGBA.r() * 255.0f);
-            syclRGBA.g() = sycl::half(floatRGBA.g() * 255.0f);
-            syclRGBA.b() = sycl::half(floatRGBA.b() * 255.0f);
-            syclRGBA.a() = sycl::half(floatRGBA.a() * 255.0f);
-#else
-            syclRGBA.r() = floatRGBA.r() * 255.0f;
-            syclRGBA.g() = floatRGBA.g() * 255.0f;
-            syclRGBA.b() = floatRGBA.b() * 255.0f;
-            syclRGBA.a() = floatRGBA.a() * 255.0f;
-#endif
+            syclRGBA.r() = sycl::half(floatRGBA.r());
+            syclRGBA.g() = sycl::half(floatRGBA.g());
+            syclRGBA.b() = sycl::half(floatRGBA.b());
+            syclRGBA.a() = sycl::half(floatRGBA.a());
         }
     }
+#else
+    queue.memcpy(img->data(), img_hmh.getBuffer(), img_hmh.getUnitsTotal()*sizeof(float)*4).wait();
+#endif
+
 
     ALICEVISION_LOG_DEBUG("Calling nonexistent constructor");
     currentDeviceCache.mipmaps_ctd.emplace(
@@ -109,9 +106,8 @@ sycl::event DeviceCache::addMipmapImage(int camId,
         std::forward_as_tuple(camId),
         std::forward_as_tuple(
             std::piecewise_construct,
-            std::forward_as_tuple(img_hmh, minDownscale, maxDownscale, allocSuccess, queue, prerequisite),
+            std::forward_as_tuple(img_hmh, minDownscale, maxDownscale, allocSuccess, queue),
             std::forward_as_tuple(1)));
-    return prerequisite;
 }
 
 const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::queue& queue)
