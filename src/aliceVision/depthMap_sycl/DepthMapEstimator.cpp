@@ -163,11 +163,11 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
 
         for (int j = 0; j < nbTilesPerCamera; ++j)
         {
-            depthSimMapTiles.emplace(depthSimMapTiles.begin()+j, queue);
+            auto ref = depthSimMapTiles.emplace_back(queue);
             if (_depthMapParams.useRefine)
-                depthSimMapTiles.at(j).allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _refineParams.scale * _refineParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _refineParams.scale * _refineParams.stepXY)));
+                ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _refineParams.scale * _refineParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _refineParams.scale * _refineParams.stepXY)));
             else  // final depth/similarity map is SGM only
-                depthSimMapTiles.at(j).allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _sgmParams.scale * _sgmParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _sgmParams.scale * _sgmParams.stepXY)));
+                ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _sgmParams.scale * _sgmParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _sgmParams.scale * _sgmParams.stepXY)));
         }
     }
 
@@ -326,12 +326,12 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
         if (_depthMapParams.useRefine) refinePerTile.at(tilesFinished).~Refine();
 
         // free Sgm R camera
-        deviceCache.freeMipmapImage(readback.rc, _mp, queue);
+        deviceCache.freeMipmapImage(readback.rc, queue);
 
         // free Sgm T cameras to Device cache
         for (const int tc : readback.sgmTCams)
         {
-            deviceCache.freeMipmapImage(tc, _mp, queue);
+            deviceCache.freeMipmapImage(tc, queue);
         }
 
         if (_depthMapParams.useRefine)
@@ -339,7 +339,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             // add Refine T cameras to Device cache
             for (const int tc : readback.refineTCams)
             {
-                deviceCache.freeMipmapImage(tc, _mp, queue);
+                deviceCache.freeMipmapImage(tc, queue);
             }
         }
 

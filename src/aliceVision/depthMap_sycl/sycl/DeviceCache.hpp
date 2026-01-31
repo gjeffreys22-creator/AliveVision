@@ -67,11 +67,10 @@ void addMipmapImage(int camId,
     /**
      * @brief Reduce user count of a MipmapImage, and free it's memory if it has no users
      * @param[in] camId the camera index in the ImagesCache / MultiViewParams
-     * @param[in] mp the multi-view parameters
      * @param[in] queue the queue to identify sycl device/context pair
      * @return DeviceMipmapImage
      */
-    void freeMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, sycl::queue& queue);
+    void freeMipmapImage(int camId, sycl::queue& queue);
 
   private:
     // private members
@@ -82,7 +81,7 @@ void addMipmapImage(int camId,
      */
     struct SingleDeviceCache
     {
-        std::map<int, std::pair<DeviceMipmapImage, int>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
+        std::map<int, std::pair<DeviceMipmapImage, unsigned int>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
     };
     std::map<uintptr_t, SingleDeviceCache> _cachePerDevice;  // <sycl::queue address, SingleDeviceCache>
 

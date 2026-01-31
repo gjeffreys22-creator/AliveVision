@@ -9,10 +9,6 @@
 #include <aliceVision/system/Logger.hpp>
 #include <aliceVision/depthMap_sycl/sycl/CameraParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/matrix.hpp>
-//#include <aliceVision/depthMap_sycl/sycl/imageProcessing/deviceGaussianFilter.hpp>
-
-// maximum pre-computed Gaussian scales
-#define DEVICE_MAX_DOWNSCALE (MAX_CONSTANT_GAUSS_SCALES - 1)
 
 namespace aliceVision {
 namespace depthMap {
@@ -55,6 +51,10 @@ void DeviceCache::addMipmapImage(int camId,
                                  bool& allocSuccess,
                                  sycl::queue& queue)
 {
+    if (not allocSuccess) return;
+    // Used for debug messages
+    const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
+
     // get current device cache
     SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
 
@@ -65,42 +65,26 @@ void DeviceCache::addMipmapImage(int camId,
     auto mipmap_ctd = currentDeviceCache.mipmaps_ctd.find(camId);
     if (mipmap_ctd != currentDeviceCache.mipmaps_ctd.end())
     {
-        ALICEVISION_LOG_TRACE("Add mipmap image on device cache: already on cache (id: " << camId << ", view id: " << viewId << ").");
+        ALICEVISION_LOG_TRACE(deviceName << ": Add mipmap image on device cache: already on cache (id: " << camId << ", view id: " << viewId << ").");
         mipmap_ctd->second.second++; // aument user counter
+        return;
     }
 
-    ALICEVISION_LOG_TRACE("Add mipmap image on device cache (id: " << camId << ", view id: " << viewId << ").");
+    ALICEVISION_LOG_TRACE(deviceName << ": Add mipmap image on device cache (id: " << camId << ", view id: " << viewId << ").");
 
     // get image buffer
     mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>::ImgSharedPtr img = imageCache.getImg_sync(camId);
 
     // allocate the full size device-sided image buffer
     SyclSize<2> imgSize(img->width(), img->height());
-    SyclHostMemoryHeap<SyclRGBA, 2> img_hmh(imgSize, queue);
+    SyclHostMemoryHeap<sycl::float4, 2> img_hmh(imgSize, queue);
 
-    // copy image from imageCache to SYCL device-side image buffer
-#ifdef ALICEVISION_DEPTHMAP_TEXTURE_USE_HALF
-#pragma omp parallel for
-    for (int y = 0; y < imgSize.y(); ++y)
-    {
-        for (int x = 0; x < imgSize.x(); ++x)
-        {
-            const image::RGBAfColor& floatRGBA = (*img)(y, x);
-            SyclRGBA& syclRGBA = img_hmh(x, y);
+    /* copy image from imageCache to SYCL device-side image buffer
+     * sycl::float4 and RGBA floating-point color should have the same memory layout
+     * image::Image and SyclHostMemoryHeap both use row-major order
+     */
+    queue.memcpy(img->data(), img_hmh.getBuffer(), img_hmh.getUnitsTotal()*sizeof(image::RGBAfColor)).wait();
 
-            // explicit float to half conversion
-            syclRGBA.r() = sycl::half(floatRGBA.r());
-            syclRGBA.g() = sycl::half(floatRGBA.g());
-            syclRGBA.b() = sycl::half(floatRGBA.b());
-            syclRGBA.a() = sycl::half(floatRGBA.a());
-        }
-    }
-#else
-    queue.memcpy(img->data(), img_hmh.getBuffer(), img_hmh.getUnitsTotal()*sizeof(float)*4).wait();
-#endif
-
-
-    ALICEVISION_LOG_DEBUG("Calling nonexistent constructor");
     currentDeviceCache.mipmaps_ctd.emplace(
         std::piecewise_construct,
         std::forward_as_tuple(camId),
@@ -128,6 +112,24 @@ const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUti
     // return the cached device mipmap image
     return mipmap_ctd->second.first;
 }
+
+void DeviceCache::freeMipmapImage(int camId, sycl::queue& queue)
+{
+    // get current device cache
+    SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
+
+    // check if the mipmap image is in the cache
+    auto mipmap_ctd = currentDeviceCache.mipmaps_ctd.find(camId);
+    if (mipmap_ctd == currentDeviceCache.mipmaps_ctd.end())
+    {
+        ALICEVISION_LOG_INFO("WARNING: trying to remove nonexistent image from device cache. This shouldn't ever happen");
+        return;
+    }
+
+    unsigned int userCount = --mipmap_ctd->second.second; // Decrement user counter
+    if (userCount == 0) currentDeviceCache.mipmaps_ctd.erase(mipmap_ctd);
+}
+
 
 }  // namespace depthMap
 }  // namespace aliceVision

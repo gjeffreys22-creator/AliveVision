@@ -6,14 +6,47 @@
 
 #include "DeviceMipmapImage.hpp"
 
-//#include <aliceVision/depthMap_sycl/sycl/imageProcessing/colorConversion.hpp>
-//#include <aliceVision/depthMap_sycl/sycl/imageProcessing/gaussianFilter.hpp>
-//#include <aliceVision/depthMap_sycl/sycl/imageProcessing/mipmappedArray.hpp>
+#include <aliceVision/numeric/numeric.hpp>
+#include <aliceVision/depthMap_sycl/sycl/memory.hpp>
+
+// required for imageProcessing/deviceMipmapBuilder.hpp, see below
+#include <aliceVision/depthMap_sycl/sycl/imageProcessing/deviceGaussianFilter.hpp>
+#include <aliceVision/depthMap_sycl/sycl/color.hpp>
 
 namespace aliceVision {
 namespace depthMap {
 
-DeviceMipmapImage::DeviceMipmapImage(const SyclHostMemoryHeap<SyclRGBA, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue) :
+float DeviceMipmapImage::getLevel(unsigned int downscale) const
+{
+    // check given downscale
+    if (downscale < _minDownscale || downscale > _maxDownscale)
+        ALICEVISION_THROW_ERROR("Cannot get device mipmap image level (downscale: " << downscale << "): out of bounds");
+
+    return std::log2(float(downscale) / float(_minDownscale));
+}
+
+int DeviceMipmapImage::getLevelInt(unsigned int downscale) const
+{
+    // check given downscale
+    if (downscale < _minDownscale || downscale > _maxDownscale)
+        ALICEVISION_THROW_ERROR("Cannot get device mipmap image level (downscale: " << downscale << "): out of bounds");
+
+    return std::log2(downscale) - std::log2(_minDownscale);
+}
+
+SyclSize<2> DeviceMipmapImage::getDimensions(unsigned int downscale) const
+{
+    // check given downscale
+    if (downscale < _minDownscale || downscale > _maxDownscale)
+        ALICEVISION_THROW_ERROR("Cannot get device mipmap image level dimensions (downscale: " << downscale << "): out of bounds");
+
+    return SyclSize<2>(divideRoundUp(int(_width), int(downscale)), divideRoundUp(int(_height), int(downscale)));
+}
+
+// include functions for device code, which depend on getLevelInt and getDimensions
+#include <aliceVision/depthMap_sycl/sycl/imageProcessing/deviceMipmapBuilder.hpp>
+
+DeviceMipmapImage::DeviceMipmapImage(const SyclHostMemoryHeap<sycl::float4, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue) :
     mipmapImage(
                 [&]{
                     SyclSize<2> size{};
@@ -29,35 +62,18 @@ DeviceMipmapImage::DeviceMipmapImage(const SyclHostMemoryHeap<SyclRGBA, 2>& in_i
     _height(in_img_hmh.getSize().y()),
     _levels(std::log2(maxDownscale / minDownscale) + 1)
 {
+    if (not allocSuccess) return;
     sycl::event sync{};
 
     // initial host to device copy, with color conversion into CIELAB and possible downscale
-    sync = sycl_mipmapFirstLevelCopy(in_img_hmh, mipmapImage, _minDownscale, queue, sync);
+    sync = sycl_mipmapFirstLevelCopy(in_img_hmh, *this, _minDownscale, queue, sync);
 
     for (int d = minDownscale*2; d <= maxDownscale; d *= 2)
     {
         // build next level in device memory
-        sync = sycl_mipmapBuildNextLevel(mipmapImage, d, queue, sync);
+        sync = sycl_mipmapBuildNextLevel(*this, d, queue, sync);
     }
     sync.wait();
-}
-
-float DeviceMipmapImage::getLevel(unsigned int downscale) const
-{
-    // check given downscale
-    if (downscale < _minDownscale || downscale > _maxDownscale)
-        ALICEVISION_THROW_ERROR("Cannot get device mipmap image level (downscale: " << downscale << "): out of bounds");
-
-    return std::log2(float(downscale) / float(_minDownscale));
-}
-
-SyclSize<2> DeviceMipmapImage::getDimensions(unsigned int downscale) const
-{
-    // check given downscale
-    if (downscale < _minDownscale || downscale > _maxDownscale)
-        ALICEVISION_THROW_ERROR("Cannot get device mipmap image level dimensions (downscale: " << downscale << "): out of bounds");
-
-    return SyclSize<2>(divideRoundUp(int(_width), int(downscale)), divideRoundUp(int(_height), int(downscale)));
 }
 
 }  // namespace depthMap

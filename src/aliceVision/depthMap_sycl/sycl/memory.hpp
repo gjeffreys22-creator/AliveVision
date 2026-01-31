@@ -330,22 +330,6 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
         allocate(size);
     }
 
-    SyclHostMemoryHeap<Type, Dim>& operator=(const SyclHostMemoryHeap<Type, Dim>& rhs)
-    {
-        if (buffer != nullptr)
-        {
-            allocate(rhs.getSize());
-        }
-        else if (this->getSize() != rhs.getSize())
-        {
-            deallocate();
-            allocate(rhs.getSize());
-        }
-
-        memcpy(buffer, rhs.buffer, rhs.getBytesPadded());
-        return *this;
-    }
-
     ~SyclHostMemoryHeap() { deallocate(); }
 
     void initBuffer() { memset(buffer, 0, this->getBytesPadded()); }
@@ -423,21 +407,6 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     }
 
     ~SyclDeviceMemoryPitched() { deallocate(); }
-
-    // SyclDeviceMemoryPitched<Type, Dim>& operator=(const SyclDeviceMemoryPitched<Type, Dim>& rhs, bool& allocSuccess)
-    // {
-    //     if (buffer == nullptr)
-    //     {
-    //         allocSuccess &= allocate(rhs.getSize());
-    //     }
-    //     else if (this->getSize() != rhs.getSize())
-    //     {
-    //         deallocate();
-    //         allocSuccess &= allocate(rhs.getSize());
-    //     }
-    //     if (!allocSuccess) copyFrom(rhs);
-    //     return *this;
-    // }
 
     // see below with copy() functions
     sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
@@ -659,21 +628,6 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
     }
 
     ~SyclDeviceMemory() { deallocate(); }
-
-    SyclDeviceMemory<Type>& operator=(const SyclDeviceMemory<Type>& rhs)
-    {
-        if (buffer == nullptr)
-        {
-            allocate(rhs.getSize());
-        }
-        else if (this->getSize() != rhs.getSize())
-        {
-            deallocate();
-            allocate(rhs.getSize());
-        }
-        copy(*this, rhs);
-        return *this;
-    }
 
     Type* getBuffer() { return buffer; }
     const Type* getBuffer() const { return buffer; }
