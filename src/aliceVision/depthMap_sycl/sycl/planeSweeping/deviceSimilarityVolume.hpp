@@ -25,16 +25,11 @@ namespace depthMap {
  * @param[in] queue the queue for device execution
  * @param[in] prerequisite the event to schedule after
  */
-sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<TSim, 3>& inout_volume_dmp, TSim value, sycl::queue& queue, sycl::event prerequisite);
-
-/**
- * @brief Initialize all the given similarity volume in device memory to the given value.
- * @param[in,out] inout_volume_dmp the similarity volume in device memory
- * @param[in] value the value to initialize with
- * @param[in] queue the queue for device execution
- * @param[in] prerequisite the event to schedule after
- */
-sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_dmp, TSimRefine value, sycl::queue& queue, sycl::event prerequisite);
+template<typename T>
+inline sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, T value, sycl::queue& queue, sycl::event prerequisite)
+{
+    return queue.fill<T>(inout_volume_dmp.getBuffer(), value, inout_volume_dmp.getUnitsTotal(), prerequisite);
+}
 
 /**
  * @brief Add similarity values from a given volume to another given volume.
@@ -229,8 +224,7 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
                                        const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volSim_dmp,
                                        const RefineParams& refineParams,
                                        const ROI& roi,
-                                       sycl::queue& queue,
-                                       std::vector<sycl::event> prerequisites);
+                                       sycl::queue& queue, sycl::event prerequisites);
 
 }  // namespace depthMap
 }  // namespace aliceVision

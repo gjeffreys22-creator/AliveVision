@@ -44,12 +44,6 @@ inline float depthPlaneToDepth(const CameraParams& camParams,
     return sycl::length(camParams.C - p);
 }
 
-template<typename T>
-sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, const T value, sycl::queue& queue, sycl::event prerequisite)
-{
-    return queue.fill<T>(inout_volume_dmp.getBuffer(), value, inout_volume_dmp.getUnitsTotal(), prerequisite);
-}
-
 sycl::event sycl_volumeAdd(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_dmp,
                            const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volume_dmp,
                            sycl::queue& queue, sycl::event prerequisite)

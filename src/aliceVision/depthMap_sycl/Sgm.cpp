@@ -222,8 +222,8 @@ sycl::event Sgm::computeSimilarityVolumes(const Tile& tile, const SgmDepthList& 
     const ROI downscaledRoi = downscaleROI(tile.roi, _sgmParams.scale * _sgmParams.stepXY);
 
     // initialize the two similarity volumes at 255
-    prerequisite = sycl_volumeInitialize(_volumeBestSim_dmp, 255.f, _queue, prerequisite);
-    prerequisite = sycl_volumeInitialize(_volumeSecBestSim_dmp, 255.f, _queue, prerequisite);
+    prerequisite = sycl_volumeInitialize<TSim>(_volumeBestSim_dmp, 255., _queue, prerequisite);
+    prerequisite = sycl_volumeInitialize<TSim>(_volumeSecBestSim_dmp, 255., _queue, prerequisite);
 
     // get device cache instance
     DeviceCache& deviceCache = DeviceCache::getInstance();

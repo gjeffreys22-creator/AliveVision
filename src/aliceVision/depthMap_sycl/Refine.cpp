@@ -201,7 +201,7 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
 
     // initialize the similarity volume at 0
     // each tc filtered and inverted similarity value will be summed in this volume
-    sycl_volumeInitialize(_volumeRefineSim_dmp, TSimRefine(0.f), _queue, prerequisite);
+    prerequisite = sycl_volumeInitialize(_volumeRefineSim_dmp, TSimRefine(0.f), _queue, prerequisite);
 
     // get device cache instance
     DeviceCache& deviceCache = DeviceCache::getInstance();
@@ -214,7 +214,6 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
 
     // compute for each RcTc each similarity value for each depth to refine
     // sum the inverted / filtered similarity value, best value is the HIGHEST
-    std::vector<sycl::event> rcTcComputed(tile.refineTCams.size());
     for (std::size_t tci = 0; tci < tile.refineTCams.size(); ++tci)
     {
         const int tc = tile.refineTCams.at(tci);
@@ -232,7 +231,7 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
                                    << "\t- tile range y: [" << downscaledRoi.y.begin << " - " << downscaledRoi.y.end << "]" << std::endl);
         if (_refineParams.useSgmNormalMap)
         {
-            rcTcComputed.at(tci) = sycl_volumeRefineSimilarityNormal(
+            prerequisite = sycl_volumeRefineSimilarityNormal(
                                     _volumeRefineSim_dmp,
                                     _sgmDepthPixSizeMap_dmp,
                                     _sgmNormalMap_dmp,
@@ -248,7 +247,7 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
         }
         else
         {
-            rcTcComputed.at(tci) = sycl_volumeRefineSimilarityNoNormal(
+            prerequisite = sycl_volumeRefineSimilarityNoNormal(
                                     _volumeRefineSim_dmp,
                                     _sgmDepthPixSizeMap_dmp,
                                     rcParams,
@@ -264,20 +263,19 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
     }
 
     // export intermediate volume information (if requested by user)
-    if (!_refineParams.exportIntermediateCrossVolumes && !_refineParams.exportIntermediateVolume9pCsv)
+    if (_refineParams.exportIntermediateCrossVolumes || _refineParams.exportIntermediateVolume9pCsv)
     {
-        for (sycl::event& event : rcTcComputed)
-            event.wait();
+        prerequisite.wait();
         exportVolumeInformation(tile, "afterRefine");
     }
 
     // retrieve the best depth/sim in the volume
     // compute sub-pixel sample using a sliding gaussian
-    sycl::event bestDepth = sycl_volumeRefineBestDepth(_refinedDepthSimMap_dmp, _sgmDepthPixSizeMap_dmp, _volumeRefineSim_dmp, _refineParams, downscaledRoi, _queue, rcTcComputed);
+    prerequisite = sycl_volumeRefineBestDepth(_refinedDepthSimMap_dmp, _sgmDepthPixSizeMap_dmp, _volumeRefineSim_dmp, _refineParams, downscaledRoi, _queue, prerequisite);
 
     ALICEVISION_LOG_INFO(tile << "Refine and fuse depth/sim map volume dispatched.");
 
-    return bestDepth;
+    return prerequisite;
 }
 
 sycl::event Refine::optimizeDepthSimMap(const Tile& tile, sycl::event prerequisite)
