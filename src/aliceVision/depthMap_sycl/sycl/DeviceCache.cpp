@@ -24,17 +24,29 @@ void DeviceCache::clear(const sycl::queue& queue)
 
 DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::queue& queue)
 {
-    // get the current device id
-    const uintptr_t ptr = (uintptr_t)(&queue);
+	const sycl::device& device = queue.get_device();
+    // get unique id
+    size_t id{0};
+    {
+        const std::hash<std::string> strhsr{};
+        const std::hash<uint> inthsr{};
+        const sycl::platform& platform = device.get_platform();
+        id = inthsr(device.get_info<sycl::info::device::vendor_id>()) +
+            strhsr(platform.get_info<sycl::info::platform::name>()); // + has the advantage of avoiding collisions around zero, unlike xor. It's also fast, and commutativity is not a problem for our usecase
+    }
+
+    // Used for debug messages
+    const auto deviceName = device.get_info<sycl::info::device::name>();
+    ALICEVISION_LOG_TRACE(deviceName << ": has hash " << id);
 
     // find the current SingleDeviceCache
-    auto it = _cachePerDevice.find(ptr);
+    auto it = _cachePerDevice.find(id);
 
     // check found
     if (it == _cachePerDevice.end())
     {
         it = _cachePerDevice.emplace(std::piecewise_construct,
-                                     std::forward_as_tuple(ptr),
+                                     std::forward_as_tuple(id),
                                      std::forward_as_tuple()
                                      ).first;
     }
@@ -83,7 +95,10 @@ void DeviceCache::addMipmapImage(int camId,
      * sycl::float4 and RGBA floating-point color should have the same memory layout
      * image::Image and SyclHostMemoryHeap both use row-major order
      */
+    static_assert(sizeof(sycl::float4)==sizeof(image::RGBAfColor));
     queue.memcpy(img->data(), img_hmh.getBuffer(), img_hmh.getUnitsTotal()*sizeof(image::RGBAfColor)).wait();
+
+    ALICEVISION_LOG_TRACE(deviceName << ": Building mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 
     currentDeviceCache.mipmaps_ctd.emplace(
         std::piecewise_construct,
@@ -92,6 +107,8 @@ void DeviceCache::addMipmapImage(int camId,
             std::piecewise_construct,
             std::forward_as_tuple(img_hmh, minDownscale, maxDownscale, allocSuccess, queue),
             std::forward_as_tuple(1)));
+
+    ALICEVISION_LOG_TRACE(deviceName << ": Built mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 }
 
 const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::queue& queue)

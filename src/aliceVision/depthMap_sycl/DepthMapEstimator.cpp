@@ -118,18 +118,18 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     const bool hasRcSameDownscale = (_sgmParams.scale == _refineParams.scale);  // we only need one camera params per image
     const bool hasRcWithoutDownscale =
       _sgmParams.scale == 1 || (_depthMapParams.useRefine && _refineParams.scale == 1);  // we need R camera params SGM (downscale = 1)
-    const int nbCameraParamsPerSgm =
-      (1 + _depthMapParams.maxTCams) + (hasRcWithoutDownscale ? 0 : 1);  // number of Sgm camera parameters per R camera
-    const int nbCameraParamsPerRefine =
-      (_depthMapParams.useRefine && !hasRcSameDownscale) ? (1 + _depthMapParams.maxTCams) : 0;  // number of Refine camera parameters per R camera
+    //const int nbCameraParamsPerSgm =
+    //  (1 + _depthMapParams.maxTCams) + (hasRcWithoutDownscale ? 0 : 1);  // number of Sgm camera parameters per R camera
+    //const int nbCameraParamsPerRefine =
+    //  (_depthMapParams.useRefine && !hasRcSameDownscale) ? (1 + _depthMapParams.maxTCams) : 0;  // number of Refine camera parameters per R camera
     const int nbTilesPerCamera = static_cast<int>(_tileRoiList.size());
 
     const int nbTiles = tiles.size();                           // number of tiles
     const int firstTileRc = tiles.at(0).rc;
     const int nbRc = divideRoundUp(nbTiles, nbTilesPerCamera);  // number of R cameras in the same batch
 
-    const int nbCamerasParams = nbRc * (nbCameraParamsPerSgm + nbCameraParamsPerRefine);  // number of camera parameters
-    const int nbMipmapImages = nbRc * (1 + _depthMapParams.maxTCams);                     // number of camera mipmap image in the same batch
+    //const int nbCamerasParams = nbRc * (nbCameraParamsPerSgm + nbCameraParamsPerRefine);  // number of camera parameters
+    //const int nbMipmapImages = nbRc * (1 + _depthMapParams.maxTCams);                     // number of camera mipmap image in the same batch
     const int minMipmapDownscale = std::min(_refineParams.scale, _sgmParams.scale);
     const int maxMipmapDownscale = std::max(_refineParams.scale, _sgmParams.scale) * std::pow(2, 6);  // we add 6 downscale levels
 
@@ -159,7 +159,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
         auto& depthMinMaxTiles = depthMinMaxTilePerCam.at(i);
 
         depthSimMapTiles.reserve(nbTilesPerCamera);
-        depthMinMaxTiles.reserve(nbTilesPerCamera);
+        depthMinMaxTiles.resize(nbTilesPerCamera);
 
         for (int j = 0; j < nbTilesPerCamera; ++j)
         {
@@ -255,6 +255,8 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 break;
             }
 
+            ALICEVISION_LOG_TRACE(deviceName << ": begining computation of tile " << tilesDispatched << " after having finished allocation");
+
             // build tile SGM depth list
             SgmDepthList sgmDepthList(_mp, _sgmParams, tile);
 
@@ -283,6 +285,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             sgmDepthList.checkStartingAndStoppingDepth();
 
             // compute Semi-Global Matching
+            ALICEVISION_LOG_TRACE(deviceName << ": begining semi-global matching of tile " << tilesDispatched);
             Sgm& sgm = sgmPerTile.at(tilesDispatched);
             sycl::event rcComputed = sgm.sgmRc(tile, sgmDepthList, sycl::event());
 
@@ -314,6 +317,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             tilesDispatched++;
         }
 
+        ALICEVISION_LOG_TRACE(deviceName << ": begining readback of tile " << tilesFinished);
         // read back a tile, free memory where possible
         const Tile& readback = tiles.at(tilesFinished);
         const int readbackIndex = readback.rc - firstTileRc;

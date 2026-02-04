@@ -51,8 +51,8 @@ static const sycl::marray<float, MAX_CONSTANT_GAUSS_MEM_SIZE> gaussianArray = []
     for(int scale = 0; scale < MAX_CONSTANT_GAUSS_SCALES; ++scale)
     {
         const int radius = scale + 1;
-        const float delta  = 1.0f;
-        const int size   = 2 * radius + 1;
+        const float delta = 1.0f;
+        const int size = 2 * radius + 1;
 
         for(int idx = 0; idx < size; idx++)
         {
@@ -62,7 +62,7 @@ static const sycl::marray<float, MAX_CONSTANT_GAUSS_MEM_SIZE> gaussianArray = []
     }
 
     return gaussianArray;
- }();
+ } ();
 
 inline float getGauss(int scale, int idx) { return gaussianArray[gaussianArrayOffset[scale] + idx]; }
 

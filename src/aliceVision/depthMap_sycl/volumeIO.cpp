@@ -157,7 +157,7 @@ void exportSimilarityVolume(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
     sfmData::SfMData pointCloud;
     const int xyStep = 10;
 
-    IndexT landmarkId;
+    IndexT landmarkId = 0;
 
     const auto volDim = in_volumeSim_hmh.getSize();
     const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
@@ -204,7 +204,7 @@ void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim
 {
     sfmData::SfMData pointCloud;
 
-    IndexT landmarkId;
+    IndexT landmarkId = 0;
 
     const auto volDim = in_volumeSim_hmh.getSize();
     const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);

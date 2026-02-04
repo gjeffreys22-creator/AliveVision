@@ -133,8 +133,10 @@ sycl::event Refine::refineRc(const Tile& tile,
 
         // export intermediate depth/pixSize map (if requested by user)
         if (_refineParams.exportIntermediateDepthSimMaps)
+        {
             upscaledDepthPixSizeMap.wait();
             writeDepthPixSizeMap(tile.rc, _mp, _tileParams, tile.roi, _sgmDepthPixSizeMap_dmp, _queue, _refineParams.scale, _refineParams.stepXY, "sgmUpscaled");
+		}
 
         // upscale SGM normal map (if needed)
         if (_refineParams.useSgmNormalMap && in_sgmNormalMap_dmp.getBuffer() != nullptr)

@@ -15,7 +15,7 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
 
     const SyclSize<2> size_h = mipmapImage.getDimensions(downscale);
     const sycl::uint2 size = sycl::uint2(size_h.x(), size_h.y());
-    const SyclSize<2> size_prev_h = mipmapImage.getDimensions(downscale/2);
+    //const SyclSize<2> size_prev_h = mipmapImage.getDimensions(downscale/2);
     const sycl::uint2 size_prev = sycl::uint2(size.x(), size.y());
 
     // Accessors
@@ -52,7 +52,7 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
                     const sycl::float4 color = mipmapAcc(uv, level-1).convert<float>();
 
                     // sum color
-                    sumColor = sumColor + color * factor;
+                    sumColor += color * factor;
 
                     // sum factor
                     sumFactor += factor;
@@ -75,7 +75,7 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
                                       uint downscale,
                                       sycl::queue& queue, sycl::event prerequisite)
 {
-    if (downscale>=MAX_CONSTANT_GAUSS_SCALES) ALICEVISION_THROW_ERROR("Do not have constants for initial downscale for mipmap image (likely because it is too high). Lower the downscale factor or recompile AliceVision with a higher value of MAX_CONSTANT_GAUSS_SCALES (current value: " << stringifyMacro(MAX_CONSTANT_GAUSS_SCALES) << ")")
+    if (downscale>=MAX_CONSTANT_GAUSS_SCALES) ALICEVISION_THROW_ERROR("Do not have constants for initial downscale for mipmap image (likely because it is too high). Lower the downscale factor or recompile AliceVision with a higher value of MAX_CONSTANT_GAUSS_SCALES (current value: " << stringifyMacro(MAX_CONSTANT_GAUSS_SCALES) << ")");
 
     // consts we can calculate outside of the kernel
     const int level = mipmapImage.getLevelInt(downscale);
@@ -116,6 +116,7 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
                         sumFactor += factor;
                     }
                 }
+                inPix /= sumFactor;
             }
             else
             {

@@ -83,7 +83,7 @@ void addMipmapImage(int camId,
     {
         std::map<int, std::pair<DeviceMipmapImage, unsigned int>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
     };
-    std::map<uintptr_t, SingleDeviceCache> _cachePerDevice;  // <sycl::queue address, SingleDeviceCache>
+    std::map<std::size_t, SingleDeviceCache> _cachePerDevice;  // <sycl::queue hash, SingleDeviceCache>
 
     // Singleton, private default constructor
     DeviceCache() = default;

@@ -464,7 +464,7 @@ protected:
         _dims([&]{
             sycl::vec<unsigned int, Dim> dims{};
 #pragma unroll
-            for(int i; i<Dim; i++)
+            for(int i=0; i<Dim; i++)
                 dims[i] = owner.getUnitsInDim(i);
             return dims;
         } ())

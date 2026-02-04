@@ -105,12 +105,12 @@ private:
             if(downscale & 1)
             {
                 // Odd downscale
-                xoffset += divUp(uint(_width), 2^(downscale-1));
+                xoffset += divUp(uint(_width), 1<<(downscale)); // 1<<downscale = 2**downscale
             }
             else
             {
                 // Even downscale
-                yoffset += divUp(uint(_height), 2^(downscale-1));
+                yoffset += divUp(uint(_height), 1<<(downscale));
             }
         }
         return sycl::uint2(xoffset, yoffset);
