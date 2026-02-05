@@ -137,7 +137,7 @@ sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl
 
     // copy rc depth data in page-locked host memory
     for (int i = 0; i < tileDepthList.getDepths().size(); ++i)
-        _depths_hmh(i, 0) = tileDepthList.getDepths()[i];
+        _depths_hmh(i) = tileDepthList.getDepths()[i];
 
     // copy rc depth data in device memory
     sycl::event copyDepthData = _depths_dmp.copyFrom(_depths_hmh, prerequisite);

@@ -10,9 +10,10 @@
 #define ALICEVISION_DEPTHMAP_TEXTURE_USE_HALF
 #define ALICEVISION_DEPTHMAP_TEXTURE_USE_INTERPOLATION
 
-#include <aliceVision/system/Logger.hpp>
-
 #include <sycl/sycl.hpp>
+
+#include <aliceVision/system/Logger.hpp>
+#include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -341,25 +342,49 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
     inline const Type* getBuffer() const { return buffer; }
     inline Type& operator()(size_t x) { return buffer[x]; }
     inline const Type& operator()(size_t x) const { return buffer[x]; }
-    inline Type& operator()(size_t x, size_t y) { return getRow(y)[x]; }
-    inline const Type& operator()(size_t x, size_t y) const { return getRow(y)[x]; }
+
+    inline Type& operator()(sycl::uint2 coords) {
+        static_assert(Dim == 2, "This operator is only available for 2d images");
+        return buffer[get2DAddress(sycl::uint2(this->getUnitsInDim(0),
+                                               this->getUnitsInDim(1)),
+                                   coords)];
+    }
+    inline const Type& operator()(sycl::uint2 coords) const {
+        static_assert(Dim == 2, "This operator is only available for 2d images");
+        return buffer[get2DAddress(sycl::uint2(this->getUnitsInDim(0),
+                                               this->getUnitsInDim(1)),
+                                   coords)];
+    }
+    inline Type& operator()(size_t x, size_t y) {
+        return this->operator()(sycl::uint2(x, y));
+    }
+    inline const Type& operator()(size_t x, size_t y) const {
+        return this->operator()(sycl::uint2(x, y));
+    }
+
+    inline Type& operator()(sycl::uint3 coords) {
+        static_assert(Dim == 3, "This operator is only available for 3d volumes");
+        return buffer[get3DAddress(sycl::uint3(this->getUnitsInDim(0),
+                                               this->getUnitsInDim(1),
+                                               this->getUnitsInDim(2)),
+                                   coords)];
+    }
+    inline const Type& operator()(sycl::uint3 coords) const {
+        static_assert(Dim == 3, "This operator is only available for 3d volumes");
+        return buffer[get3DAddress(sycl::uint3(this->getUnitsInDim(0),
+                                               this->getUnitsInDim(1),
+                                               this->getUnitsInDim(2)),
+                                   coords)];
+    }
+    inline Type& operator()(size_t x, size_t y, size_t z) {
+        return this->operator()(sycl::uint3(x, y, z));
+    }
+    inline const Type& operator()(size_t x, size_t y, size_t z) const {
+        return this->operator()(sycl::uint3(x, y, z));
+    }
 
     inline unsigned char* getBytePtr() { return (unsigned char*)buffer; }
     inline const unsigned char* getBytePtr() const { return (unsigned char*)buffer; }
-
-  private:
-    inline Type* getRow(size_t row)
-    {
-        unsigned char* ptr = getBytePtr();
-        ptr += row * this->getPitch();
-        return (Type*)ptr;
-    }
-    inline const Type* getRow(size_t row) const
-    {
-        const unsigned char* ptr = getBytePtr();
-        ptr += row * this->getPitch();
-        return (Type*)ptr;
-    }
 
   public:
     bool allocate(const SyclSize<Dim>& size)
@@ -421,9 +446,13 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     inline unsigned char* getBytePtr() { return (unsigned char*)buffer; }
     inline const unsigned char* getBytePtr() const { return (unsigned char*)buffer; }
 
-    // We use a XZY layout so these functions can work
-    inline const Type* sliceY(unsigned int y) const { return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]); }
-    inline Type* sliceY(unsigned int y) { return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]); }
+    // We use a XZY layout so these functions can work. See sycl/buffer.hpp
+    inline const Type* sliceY(unsigned int y) const {
+        return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]);
+    }
+    inline Type* sliceY(unsigned int y) {
+        return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]);
+    }
 
     bool allocate(const SyclSize<Dim>& size)
     {
@@ -554,24 +583,13 @@ public:
 
     inline Type& operator()(sycl::vec<unsigned int, 2> coords) const
     {
-        return *(this->buffer +
-                 coords.x() +
-                 coords.y()*this->_dims.x());
+        return *(this->buffer + get2DAddress(this->_dims, coords));
     };
 };
 
 template<class Type>
 class SyclDevicePitchedAccess<Type, 3> : public SyclDevicePitchedAccessBase<Type, 3>
 {
-private:
-    inline size_t getIndex(const sycl::vec<unsigned int, 3>& coords) const
-    {
-        // The unusual memory layout is so that we can use memcpy to extract ZX slices
-        // This functionality is used in seviceSimilarityVolume.cpp : sycl_volumeAggregatePath
-        return coords.x()+
-            coords.z()*this->_dims.x()+
-            coords.y()*this->_dims.x()*this->_dims.z();
-    };
 public:
     explicit SyclDevicePitchedAccess(const SyclDeviceMemoryPitched<Type, 3>& owner) :
         SyclDevicePitchedAccessBase<Type, 3>(owner) {};
@@ -591,7 +609,7 @@ public:
 
     inline Type& operator()(sycl::vec<unsigned int, 3> coords) const
     {
-        return *(this->buffer + getIndex(coords));
+        return *(this->buffer + get3DAddress(this->_dims, coords));
     };
 };
 

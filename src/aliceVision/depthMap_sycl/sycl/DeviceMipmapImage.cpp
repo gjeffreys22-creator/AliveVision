@@ -12,6 +12,7 @@
 // required for imageProcessing/deviceMipmapBuilder.hpp, see below
 #include <aliceVision/depthMap_sycl/sycl/imageProcessing/deviceGaussianFilter.hpp>
 #include <aliceVision/depthMap_sycl/sycl/color.hpp>
+#include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
 
 namespace aliceVision {
 namespace depthMap {

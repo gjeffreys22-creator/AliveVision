@@ -711,7 +711,10 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                     const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z-1)); // M1: minus 1 over depths
                     const TSimAcc pathCostMD   = ym1Acc(c);
                     const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z+1)); // P1: plus 1 over depths
-                    const float minCost = multi_fminf(pathCostMD, pathCostMDM1 + P1, pathCostMDP1 + P1, bestCostInColM1 + P2);
+                    const float minCost = multi_fmin(float(pathCostMD),
+                                                     float(pathCostMDM1 + P1),
+                                                     float(pathCostMDP1 + P1),
+                                                     float(bestCostInColM1 + P2));
 
                     // if 'pathCostMD' is the minimal value of the depth
                     pathCost = (sim_xz) + minCost - bestCostInColM1;

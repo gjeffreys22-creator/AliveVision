@@ -237,5 +237,14 @@ inline float sigmoid2(float zeroVal, float endVal, float sigwidth, float sigMid,
     return sigmoid(zeroVal, endVal, sigwidth, xval, sigMid);
 }
 
+/**
+ * @brief fminf with more than two values
+ */
+template<typename T>
+inline T multi_fmin(T a, T b) { return sycl::fmin(a, b); }
+
+template<typename T, typename... Rest>
+inline T multi_fmin(T a, T b, Rest... rest) { return multi_fmin(sycl::fmin(a, b), rest...); }
+
 } // namespace depthMap
 } // namespace aliceVision

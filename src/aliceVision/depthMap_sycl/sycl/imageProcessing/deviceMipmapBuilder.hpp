@@ -65,11 +65,6 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
     });
 }
 
-static const sycl::float4& deviceGetHostBufferRef(const sycl::float4* buf, sycl::uint2 size, sycl::int2 coords)
-{
-    return *(buf + coords.y()*size.y() + coords.x());
-}
-
 sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>& in_img_hmh,
                                       DeviceMipmapImage& mipmapImage,
                                       uint downscale,
@@ -108,7 +103,9 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
                 {
                     for(int j = -downscale; j <= downscale; j++)
                     {
-                        const sycl::float4 sampPix = deviceGetHostBufferRef(in_img_buf, in_img_size, (coords * downscale).convert<int>() + sycl::int2(j, i));
+                        const sycl::float4 sampPix = *(in_img_buf + get2DAddress(in_img_size,
+                                                                                 ((coords * downscale).convert<int>() +
+                                                                                  sycl::int2(j, i)).convert<uint>()));
                         const float factor = getGauss(downscale - 1, i + downscale) *
                             getGauss(downscale - 1, j + downscale); // domain factor
 
@@ -120,7 +117,7 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
             }
             else
             {
-                inPix = deviceGetHostBufferRef(in_img_buf, in_img_size, coords.convert<int>());
+                inPix = *(in_img_buf + get2DAddress(in_img_size, coords));
             }
             // compute output CIELAB
             // RGB(0, 1) to XYZ(0, 1) to CIELAB(0, 255)

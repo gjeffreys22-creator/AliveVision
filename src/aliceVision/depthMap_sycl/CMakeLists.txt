@@ -27,7 +27,6 @@ set(depthMap_files_sources
 
 # Headers
 set(depthMap_files_headers
-    BufPtr.hpp
     computeOnMultiDevices.hpp
     CustomPatchPatternParams.hpp
     DepthMapEstimator.hpp

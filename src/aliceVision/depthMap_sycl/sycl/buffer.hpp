@@ -7,66 +7,35 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
-#include <aliceVision/depthMap/BufPtr.hpp>
 
 namespace aliceVision {
 namespace depthMap {
 
 /**
 * @brief
-* @param[int] ptr
-* @param[int] pitch raw length of a line in bytes
-* @param[int] x
-* @param[int] y
+* @param[sycl::uint2] dims size of 2D image
+* @param[sycl::uint2] coords coordinates
 * @return
 */
-template <typename T>
-inline T* get2DBufferAt(T* ptr, size_t pitch, size_t x, size_t y)
+inline size_t get2DAddress(sycl::uint2 dims, sycl::uint2 coords)
 {
-    return &(BufPtr<T>(ptr,pitch).at(x,y));
+    return coords.x()+
+        coords.y()*dims.x();
 }
 
 /**
 * @brief
-* @param[int] ptr
-* @param[int] spitch raw length of a 2D array in bytes
-* @param[int] pitch raw length of a line in bytes
-* @param[int] x
-* @param[int] y
+* @param[sycl::uint3] dims size of 3D volume
+* @param[sycl::uint3] coords coordinates
 * @return
 */
-template <typename T>
-inline T* get3DBufferAt(T* ptr, size_t spitch, size_t pitch, size_t x, size_t y, size_t z)
+inline size_t get3DAddress(sycl::uint3 dims, sycl::uint3 coords)
 {
-    return ((T*)(((char*)ptr) + z * spitch + y * pitch)) + x;
-}
-
-template <typename T>
-inline const T* get3DBufferAt(const T* ptr, size_t spitch, size_t pitch, size_t x, size_t y, size_t z)
-{
-    return ((const T*)(((const char*)ptr) + z * spitch + y * pitch)) + x;
-}
-
-template <typename T>
-inline T* get3DBufferAt(T* ptr, size_t spitch, size_t pitch, const sycl::int3& v)
-{
-    return get3DBufferAt(ptr, spitch, pitch, v.x(), v.y(), v.z());
-}
-
-template <typename T>
-inline const T* get3DBufferAt(const T* ptr, size_t spitch, size_t pitch, const sycl::int3& v)
-{
-    return get3DBufferAt(ptr, spitch, pitch, v.x(), v.y(), v.z());
-}
-
-inline float multi_fminf(float a, float b, float c)
-{
-    return sycl::fmin(sycl::fmin(a, b), c);
-}
-
-inline float multi_fminf(float a, float b, float c, float d)
-{
-    return sycl::fmin(sycl::fmin(a, b), sycl::fmin(c, d));
+    // The unusual memory layout is so that we can use memcpy to extract ZX slices
+    // This functionality is used in seviceSimilarityVolume.cpp -> sycl_volumeAggregatePath
+    return coords.x()+
+        coords.z()*dims.x()+
+        coords.y()*dims.z();
 }
 
 } // namespace depthMap
