@@ -361,16 +361,19 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
         // wait on computation
         tileStatuses.at(readbackIndex).at(readback.id).wait();
 
-        if(freeCompObj.size() < nbTiles - tilesFinished)
+        if (sgmPerTile.contains(tilesFinished)) // Don't liberate objects that don't exist
         {
-            // add tile intex to vector of compute objects that are free to use
-            freeCompObj.emplace_back(tilesFinished);
-        }
-        else
-        {
-            // free objects
-            sgmPerTile.erase(tilesFinished);
-            if(_depthMapParams.useRefine) refinePerTile.erase(tilesFinished);
+            if(freeCompObj.size() < nbTiles - tilesFinished)
+            {
+                // add tile intex to vector of compute objects that are free to use
+                freeCompObj.emplace_back(tilesFinished);
+            }
+            else
+            {
+                // free objects
+                sgmPerTile.erase(tilesFinished);
+                if(_depthMapParams.useRefine) refinePerTile.erase(tilesFinished);
+            }
         }
 
         // free Sgm R camera
