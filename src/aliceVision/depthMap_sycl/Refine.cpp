@@ -122,6 +122,9 @@ sycl::event Refine::refineRc(const Tile& tile,
         // get device cache instance
         DeviceCache& deviceCache = DeviceCache::getInstance();
 
+        // get camera params
+        CameraParams camParams = getCameraParameters(tile.rc, _refineParams.scale, _mp);
+
         // get R device mipmap image from cache
         const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue);
 
@@ -129,7 +132,7 @@ sycl::event Refine::refineRc(const Tile& tile,
         // - upscale SGM depth/thickness map
         // - filter masked pixels (alpha)
         // - compute pixSize from SGM thickness
-        upscaledDepthPixSizeMap = sycl_computeSgmUpscaledDepthPixSizeMap(_sgmDepthPixSizeMap_dmp, in_sgmDepthThicknessMap_dmp, tile.rc, _mp, rcDeviceMipmapImage, _refineParams, downscaledRoi, _queue, prerequisite);
+        upscaledDepthPixSizeMap = sycl_computeSgmUpscaledDepthPixSizeMap(_sgmDepthPixSizeMap_dmp, in_sgmDepthThicknessMap_dmp, camParams, rcDeviceMipmapImage, _refineParams, downscaledRoi, _queue, prerequisite);
 
         // export intermediate depth/pixSize map (if requested by user)
         if (_refineParams.exportIntermediateDepthSimMaps)
@@ -290,6 +293,9 @@ sycl::event Refine::optimizeDepthSimMap(const Tile& tile, sycl::event prerequisi
     // get R device camera from cache
     DeviceCache& deviceCache = DeviceCache::getInstance();
 
+    // get camera params
+    CameraParams camParams = getCameraParameters(tile.rc, _refineParams.scale, _mp);
+
     // get R device mipmap image from cache
     const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue);
 
@@ -299,8 +305,7 @@ sycl::event Refine::optimizeDepthSimMap(const Tile& tile, sycl::event prerequisi
                                             _optTmpDepthMap_dmp,        // temporary depth map buffer pre-allocate
                                             _sgmDepthPixSizeMap_dmp,    // input SGM upscaled depth/pixSize map
                                             _refinedDepthSimMap_dmp,    // input refined and fused depth/sim map
-                                            tile.rc,
-                                            _mp,
+                                            camParams,
                                             rcDeviceMipmapImage,
                                             _refineParams,
                                             downscaledRoi,
@@ -317,10 +322,13 @@ void Refine::computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPi
     // downscale the region of interest
     const ROI downscaledRoi = downscaleROI(tile.roi, _refineParams.scale * _refineParams.stepXY);
 
+    // get camera params
+    CameraParams camParams = getCameraParameters(tile.rc, _refineParams.scale, _mp);
+
     ALICEVISION_LOG_INFO(tile << "Refine compute normal map of view id: " << _mp.getViewId(tile.rc) << ", rc: " << tile.rc << " (" << (tile.rc + 1)
                               << " / " << _mp.ncams << ").");
 
-    sycl_depthSimMapComputeNormal(_normalMap_dmp, in_depthSimMap_dmp, tile.rc, _mp, _refineParams.stepXY, downscaledRoi, _queue, prerequisite).wait();
+    sycl_depthSimMapComputeNormal(_normalMap_dmp, in_depthSimMap_dmp, camParams, _refineParams.stepXY, downscaledRoi, _queue, prerequisite).wait();
 
     writeNormalMap(tile.rc, _mp, _tileParams, tile.roi, _normalMap_dmp, _queue, _refineParams.scale, _refineParams.stepXY, name);
 }

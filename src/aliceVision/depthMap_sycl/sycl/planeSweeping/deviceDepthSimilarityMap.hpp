@@ -7,9 +7,11 @@
 #pragma once
 
 #include <aliceVision/mvsData/ROI.hpp>
+#include <aliceVision/mvsUtils/MultiViewParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmParams.hpp>
 #include <aliceVision/depthMap_sycl/RefineParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
+#include <aliceVision/depthMap_sycl/sycl/CameraParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/DeviceMipmapImage.hpp>
 
 namespace aliceVision {
@@ -73,8 +75,7 @@ sycl::event sycl_depthThicknessSmoothThickness(SyclDeviceMemoryPitched<sycl::flo
  */
 sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl::float2, 2>& out_upscaledDepthPixSizeMap_dmp,
                                                    const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthThicknessMap_dmp,
-                                                   const int rc,
-                                                   const mvsUtils::MultiViewParams& mp,
+                                                   const CameraParams& camParams,
                                                    const DeviceMipmapImage& rcDeviceMipmapImage,
                                                    const RefineParams& refineParams,
                                                    const ROI& roi,
@@ -94,8 +95,7 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
  */
 sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 2>& out_normalMap_dmp,
                                           const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
-                                          const int rc,
-                                          const mvsUtils::MultiViewParams& mp,
+                                          const CameraParams& camParams,
                                           const int stepXY,
                                           const ROI& roi,
                                           sycl::queue& queue,
@@ -121,8 +121,7 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
                                                     SyclDeviceMemoryPitched<float, 2>& inout_tmpOptDepthMap_dmp,
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_refineDepthSimMap_dmp,
-                                                    const int rc,
-                                                    const mvsUtils::MultiViewParams& mp,
+                                                    const CameraParams& camParams,
                                                     const DeviceMipmapImage& rcDeviceMipmapImage,
                                                     const RefineParams& refineParams,
                                                     const ROI& roi,

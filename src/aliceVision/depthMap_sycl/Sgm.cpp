@@ -184,7 +184,7 @@ sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl
 
         ALICEVISION_LOG_INFO(tile << "SGM compute normal map of view id: " << viewId << ", rc: " << tile.rc << " (" << (tile.rc + 1) << " / "
                                   << _mp.ncams << ").");
-        finished = sycl_depthSimMapComputeNormal(_normalMap_dmp, _depthSimMap_dmp, tile.rc, _mp, _sgmParams.stepXY, downscaledRoi, _queue, retrieveDepth);
+        finished = sycl_depthSimMapComputeNormal(_normalMap_dmp, _depthSimMap_dmp, getCameraParameters(tile.rc, _sgmParams.scale, _mp), _sgmParams.stepXY, downscaledRoi, _queue, retrieveDepth);
 
         // export intermediate normal map (if requested by user)
         if (_sgmParams.exportIntermediateNormalMaps)

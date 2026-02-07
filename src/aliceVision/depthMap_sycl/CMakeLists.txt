@@ -1,11 +1,13 @@
 # Sycl sources
 set(depthMap_sycl_sources
+    sycl/planeSweeping/deviceDepthSimilarityMap.cpp
     sycl/planeSweeping/deviceSimilarityVolume.cpp
     sycl/DeviceCache.cpp
     sycl/DeviceMipmapImage.cpp
 )
 # Sycl sources
 set(depthMap_sycl_headers
+    sycl/planeSweeping/deviceDepthSimilarityMap.hpp
     sycl/planeSweeping/deviceSimilarityVolume.hpp
     sycl/DeviceCache.hpp
     sycl/DeviceMipmapImage.hpp

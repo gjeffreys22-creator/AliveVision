@@ -13,6 +13,7 @@
 #include <aliceVision/mvsUtils/mapIO.hpp>
 #include <aliceVision/depthMap_sycl/depthMapUtils.hpp>
 #include <aliceVision/depthMap_sycl/sycl/DeviceCache.hpp>
+#include <aliceVision/depthMap_sycl/sycl/CameraParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/planeSweeping/deviceDepthSimilarityMap.hpp>
 
 #include <filesystem>
@@ -37,6 +38,9 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
             const system::Timer timer;
 
             ALICEVISION_LOG_INFO("Compute normal map (rc: " << rc << ")");
+
+            // get R camera parameters
+            CameraParams camParams = getCameraParameters(rc, 1 /*downscale*/, _mp);
 
             // read input depth map
             image::Image<float> in_depthMap;
@@ -77,7 +81,7 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
             }
 
             // compute normal map synchronosly
-            sycl_depthSimMapComputeNormal(out_normalMap_dmp, in_depthSimMap_dmp, rc, _mp, 1 /*step*/, roi, queue, sycl::event()).wait();
+            sycl_depthSimMapComputeNormal(out_normalMap_dmp, in_depthSimMap_dmp, camParams, 1 /*step*/, roi, queue, sycl::event()).wait();
 
             // write output normal map
             writeNormalMapFiltered(rc, _mp, tileParams, roi, out_normalMap_dmp, queue);
