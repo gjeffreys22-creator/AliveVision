@@ -387,7 +387,7 @@ void Sgm::exportVolumeInformation(const Tile& tile,
 
     // copy device similarity volume to host memory
     SyclHostMemoryHeap<TSim, 3> volumeSim_hmh(in_volume_dmp.getSize(), _queue);
-    volumeSim_hmh.copyFrom(in_volume_dmp, _queue, prerequisite).wait();
+    volumeSim_hmh.copyFrom(in_volume_dmp, prerequisite).wait();
 
     if (_sgmParams.exportIntermediateVolumes)
     {

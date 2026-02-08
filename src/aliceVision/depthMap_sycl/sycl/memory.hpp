@@ -118,6 +118,21 @@ bool operator!=(const SyclSizeBase<Dim>& s1, const SyclSizeBase<Dim>& s2)
     return false;
 }
 
+template<unsigned Dim>
+constexpr std::strong_ordering operator<=>(const SyclSizeBase<Dim>& s1, const SyclSizeBase<Dim>& s2)
+{
+    bool overflow = false;
+    for (size_t i = Dim; i--;)
+    {
+        if (s1[i] < s2[i])
+            return std::strong_ordering::less;
+        else if (s1[i] > s2[i])
+            bool overflow = true;
+    }
+
+    return overflow ? std::strong_ordering::greater : std::strong_ordering::equal;
+}
+
 /*********************************************************************************
  * SyclSize
  *********************************************************************************/
@@ -331,12 +346,18 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
         allocate(size);
     }
 
+    // Copy operators call the destructor and so deallocate the memory we are trying to transfer
+    // Move or manually create a new object and call memcpy
+    SyclHostMemoryHeap(SyclHostMemoryHeap& in) = delete; // copy
+    SyclHostMemoryHeap(SyclHostMemoryHeap&& in) = default; // move
+    SyclHostMemoryHeap& operator=(SyclHostMemoryHeap& in) = delete;
+
     ~SyclHostMemoryHeap() { deallocate(); }
 
     void initBuffer() { memset(buffer, 0, this->getBytesPadded()); }
 
     // see below with copy() functions
-    sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue& queue, sycl::event prerequisite);
+    inline sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
 
     inline Type* getBuffer() { return buffer; }
     inline const Type* getBuffer() const { return buffer; }
@@ -345,14 +366,14 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
 
     inline Type& operator()(sycl::uint2 coords) {
         static_assert(Dim == 2, "This operator is only available for 2d images");
-        return buffer[get2DAddress(sycl::uint2(this->getUnitsInDim(0),
-                                               this->getUnitsInDim(1)),
+        return buffer[getAddress<2>(sycl::uint2(this->getUnitsInDim(0),
+                                                this->getUnitsInDim(1)),
                                    coords)];
     }
     inline const Type& operator()(sycl::uint2 coords) const {
         static_assert(Dim == 2, "This operator is only available for 2d images");
-        return buffer[get2DAddress(sycl::uint2(this->getUnitsInDim(0),
-                                               this->getUnitsInDim(1)),
+        return buffer[getAddress<2>(sycl::uint2(this->getUnitsInDim(0),
+                                                this->getUnitsInDim(1)),
                                    coords)];
     }
     inline Type& operator()(size_t x, size_t y) {
@@ -364,16 +385,16 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
 
     inline Type& operator()(sycl::uint3 coords) {
         static_assert(Dim == 3, "This operator is only available for 3d volumes");
-        return buffer[get3DAddress(sycl::uint3(this->getUnitsInDim(0),
-                                               this->getUnitsInDim(1),
-                                               this->getUnitsInDim(2)),
+        return buffer[getAddress<3>(sycl::uint3(this->getUnitsInDim(0),
+                                                this->getUnitsInDim(1),
+                                                this->getUnitsInDim(2)),
                                    coords)];
     }
     inline const Type& operator()(sycl::uint3 coords) const {
         static_assert(Dim == 3, "This operator is only available for 3d volumes");
-        return buffer[get3DAddress(sycl::uint3(this->getUnitsInDim(0),
-                                               this->getUnitsInDim(1),
-                                               this->getUnitsInDim(2)),
+        return buffer[getAddress<3>(sycl::uint3(this->getUnitsInDim(0),
+                                                this->getUnitsInDim(1),
+                                                this->getUnitsInDim(2)),
                                    coords)];
     }
     inline Type& operator()(size_t x, size_t y, size_t z) {
@@ -391,7 +412,10 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
     {
         this->setSize(size, true);
 
-        buffer = sycl::malloc_host<Type>(this->getUnitsTotal(), queue);
+        try {
+            buffer = sycl::malloc_host<Type>(this->getUnitsTotal(), queue);
+        }
+        catch (...) { return false; }
 
         // this is our only way of checking if we have enough memory to allocate
         return !(buffer==nullptr);
@@ -431,11 +455,17 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
         if (!allocSuccess) copyFrom(rhs);
     }
 
+    // Copy operators call the destructor and so deallocate the memory we are trying to transfer
+    // Move or manually create a new object and call copyFrom
+    SyclDeviceMemoryPitched(SyclDeviceMemoryPitched& in) = delete; // copy
+    SyclDeviceMemoryPitched(SyclDeviceMemoryPitched&& in) = default; // move
+    SyclDeviceMemoryPitched& operator=(SyclDeviceMemoryPitched& in) = delete;
+
     ~SyclDeviceMemoryPitched() { deallocate(); }
 
     // see below with copy() functions
-    sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
-    sycl::event copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::event prerequisite);
+    inline sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
+    inline sycl::event copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::event prerequisite);
 
     Type* getBuffer() { return buffer; }
     sycl::queue& getQueue() { return queue; }
@@ -583,7 +613,7 @@ public:
 
     inline Type& operator()(sycl::vec<unsigned int, 2> coords) const
     {
-        return *(this->buffer + get2DAddress(this->_dims, coords));
+        return *(this->buffer + getAddress<2>(this->_dims, coords));
     };
 };
 
@@ -609,7 +639,7 @@ public:
 
     inline Type& operator()(sycl::vec<unsigned int, 3> coords) const
     {
-        return *(this->buffer + get3DAddress(this->_dims, coords));
+        return *(this->buffer + getAddress<3>(this->_dims, coords));
     };
 };
 
@@ -645,6 +675,12 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
         copyFrom(inbuf, size, queue).wait();
     }
 
+    // Copy operators call the destructor and so deallocate the memory we are trying to transfer
+    // Move or manually create a new object and call copyFrom
+    SyclDeviceMemory(SyclDeviceMemory& in) = delete; // copy
+    SyclDeviceMemory(SyclDeviceMemory&& in) = default; // move
+    SyclDeviceMemory& operator=(SyclDeviceMemory& in) = delete;
+
     ~SyclDeviceMemory() { deallocate(); }
 
     Type* getBuffer() { return buffer; }
@@ -673,12 +709,12 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
         buffer = nullptr;
     }
 
-    void copyFrom(const Type* inbuf, const size_t num)
+    inline void copyFrom(const Type* inbuf, const size_t num)
     {
         queue.copy(inbuf, buffer, num).wait();
     }
 
-    sycl::event copyFrom(const Type* inbuf, const size_t num, sycl::queue& queue, sycl::event prerequisite)
+    inline sycl::event copyFrom(const Type* inbuf, const size_t num, sycl::queue& queue, sycl::event prerequisite)
     {
         return queue.copy(inbuf, buffer, num, prerequisite);
     }
@@ -691,19 +727,72 @@ class SyclDeviceMemory : public SyclMemorySizeBase<Type, 1>
 template<class Type, unsigned Dim>
 sycl::event SyclDeviceMemoryPitched<Type, Dim>::copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite)
 {
+    assert(this->getSize() == src.getSize());
     return this->queue.copy(src.getBuffer(), this->getBuffer(), src.getUnitsTotal(), prerequisite);
 }
 
 template<class Type, unsigned Dim>
 sycl::event SyclDeviceMemoryPitched<Type, Dim>::copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::event prerequisite)
 {
+    assert(this->getSize() == src.getSize());
     return this->queue.copy(src.getBuffer(), this->getBuffer(), src.getUnitsTotal(), prerequisite);
 }
 
 template<class Type, unsigned Dim>
-sycl::event SyclHostMemoryHeap<Type, Dim>::copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event SyclHostMemoryHeap<Type, Dim>::copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite)
 {
-    return queue.copy(src.getBuffer(), this->getBuffer(), src.getUnitsTotal(), prerequisite);
+    bool canMemcopy = true;
+
+    SyclSize inSize = src.getSize();
+    SyclSize outSize = this->getSize();
+
+#pragma unroll
+    for(int i = Dim; i--;)
+    {
+        if ((Dim == 2 || Dim == 3) && i == 1) continue; // y dimension is last in memory layout for both 2d and 3d arrays. See buffer.hpp
+        if(inSize[i] != outSize[i])
+        {
+            canMemcopy = false;
+            break;
+        }
+    }
+
+    if(Dim == 1 || canMemcopy)
+        return this->queue.copy(src.getBuffer(), this->getBuffer(), std::min(src.getUnitsTotal(), this->getUnitsTotal()), prerequisite);
+    else
+    {
+        const SyclDevicePitchedAccess acc{src};
+        sycl::vec<uint, Dim> dims{};
+        sycl::range<Dim> range{};
+
+#pragma unroll
+        for(int i = Dim; i--;)
+        {
+            const unsigned int dim = std::min(inSize[i], outSize[i]);
+            dims[i] = dim;
+            range[i] = dim;
+        }
+
+        Type* buffer = this->getBuffer();
+
+        return this->queue.submit([&] (sycl::handler& h) {
+            h.depends_on(prerequisite);
+
+            h.parallel_for(range, [=] (sycl::id<Dim> id) {
+                const sycl::vec<uint, Dim> coords = [&] () {
+                    sycl::vec<uint, Dim> coords{0};
+
+#pragma unroll
+                    for(int i = Dim; i--;)
+                        coords[i] = id[i];
+
+                    return coords;
+                } ();
+
+                *(buffer + getAddress<Dim>(dims, coords)) = acc(coords);
+            });
+        });
+    }
 }
 
 /*********************************************************************************
@@ -711,37 +800,37 @@ sycl::event SyclHostMemoryHeap<Type, Dim>::copyFrom(const SyclDeviceMemoryPitche
  *********************************************************************************/
 
 template<class Type, unsigned Dim>
-sycl::event copy(SyclHostMemoryHeap<Type, Dim>& dst, const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event copy(SyclHostMemoryHeap<Type, Dim>& dst, const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue& queue, sycl::event prerequisite)
 {
     return dst.copyFrom(src, queue, prerequisite);
 }
 
 template<class Type>
-sycl::event copy(SyclHostMemoryHeap<Type, 1>& _dst, const SyclDeviceMemory<Type>& _src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event copy(SyclHostMemoryHeap<Type, 1>& _dst, const SyclDeviceMemory<Type>& _src, sycl::queue& queue, sycl::event prerequisite)
 {
     return queue.copy(_src.getBuffer(), _dst.getBuffer(), _src.getUnitsTotal(), prerequisite);
 }
 
 template<class Type, unsigned Dim>
-sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclHostMemoryHeap<Type, Dim>& _src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclHostMemoryHeap<Type, Dim>& _src, sycl::queue& queue, sycl::event prerequisite)
 {
     return _dst.copyFrom(_src, queue, prerequisite);
 }
 
 template<class Type, unsigned Dim>
-sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclDeviceMemoryPitched<Type, Dim>& _src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclDeviceMemoryPitched<Type, Dim>& _src, sycl::queue& queue, sycl::event prerequisite)
 {
     return _dst.copyFrom(_src, queue, prerequisite);
 }
 
 template<class Type>
-sycl::event copy(SyclDeviceMemory<Type>& _dst, const SyclHostMemoryHeap<Type, 1>& _src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event copy(SyclDeviceMemory<Type>& _dst, const SyclHostMemoryHeap<Type, 1>& _src, sycl::queue& queue, sycl::event prerequisite)
 {
     return queue.copy(_src.getBuffer(), _dst.getBuffer(), _src.getUnitsTotal(), prerequisite);
 }
 
 template<class Type>
-void copy(SyclDeviceMemory<Type>& _dst, const Type* buffer, const size_t numelems)
+inline void copy(SyclDeviceMemory<Type>& _dst, const Type* buffer, const size_t numelems)
 {
     _dst.copyFrom(buffer, numelems);
 }

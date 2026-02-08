@@ -165,7 +165,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
 
         for (int j = 0; j < nbTilesPerCamera; ++j)
         {
-            auto ref = depthSimMapTiles.emplace_back(queue);
+            auto& ref = depthSimMapTiles.emplace_back(queue);
             if (_depthMapParams.useRefine)
                 ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _refineParams.scale * _refineParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _refineParams.scale * _refineParams.stepXY)));
             else  // final depth/similarity map is SGM only
@@ -336,7 +336,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 sycl::event refineComputed = refine.refineRc(tile, sgm.getDeviceDepthThicknessMap(), sgm.getDeviceNormalMap(), smoothComputed);
 
                 // copy Refine depth/similarity map from device to host
-                sycl::event writeback = tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), queue, refineComputed);
+                sycl::event writeback = tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), refineComputed);
 
                 // set appropriate event for waiting on the tile
                 tileStatuses.at(tileIndex).at(tile.id) = writeback;
@@ -344,7 +344,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             else
             {
                 // copy Sgm depth/similarity map from device to host
-                sycl::event writeback = tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), queue, rcComputed);
+                sycl::event writeback = tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), rcComputed);
 
                 // set appropriate event for waiting on the tile
                 tileStatuses.at(tileIndex).at(tile.id) = writeback;
@@ -376,6 +376,8 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             }
         }
 
+        ALICEVISION_LOG_TRACE(deviceName << ": freeing images for tile " << tilesFinished);
+
         // free Sgm R camera
         deviceCache.freeMipmapImage(readback.rc, queue);
 
@@ -394,12 +396,14 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             }
         }
 
+        ALICEVISION_LOG_TRACE(deviceName << ": tile " << tilesFinished << " finished");
+
         tilesFinished++;
     }
 
     // find first and last tile R camera
     const int firstRc = tiles.at(0).rc;
-    int lastRc = tiles.at(tiles.size()).rc;
+    int lastRc = tiles.at(tiles.size() - 1).rc;
 
     // write depth/sim map result
     for (int c = firstRc; c <= lastRc; ++c)
@@ -420,6 +424,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     // merge intermediate results tiles if needed and desired
     if (tiles.size() > cams.size())
     {
+        ALICEVISION_LOG_DEBUG(deviceName << ": merging tiles into images");
         // merge tiles if needed and desired
         for (int rc : cams)
         {
@@ -451,6 +456,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     }
 
     // some objects contains SYCL objects, which should be freed to avoid memory leaks
+    ALICEVISION_LOG_DEBUG(deviceName << ": cleaning up");
     DeviceCache::getInstance().clear(queue);
 }
 

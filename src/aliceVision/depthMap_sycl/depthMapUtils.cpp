@@ -55,7 +55,7 @@ void copyFloat2Map(image::Image<float>& out_mapX,
 {
     // copy sycl::float2 map from device pitched memory to host memory
     SyclHostMemoryHeap<sycl::float2, 2> map_hmh(in_map_dmp.getSize(), queue);
-    map_hmh.copyFrom(in_map_dmp, queue, sycl::event()).wait();
+    map_hmh.copyFrom(in_map_dmp, sycl::event()).wait();
 
     copyFloat2Map(out_mapX, out_mapY, map_hmh, roi, downscale);
 }
@@ -124,7 +124,7 @@ void writeFloat3Map(int rc,
 
     // copy map from device pitched memory to host memory
     SyclHostMemoryHeap<sycl::float3, 2> map_hmh(in_map_dmp.getSize(), queue);
-    map_hmh.copyFrom(in_map_dmp, queue, sycl::event()).wait();
+    map_hmh.copyFrom(in_map_dmp, sycl::event()).wait();
 
     // copy map from host memory to an Image
     image::Image<image::RGBfColor> map(width, height, true, {0.f, 0.f, 0.f});
@@ -151,7 +151,7 @@ void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGBA, 2>& in_img_dmp, sy
 
     // copy image from device pitched memory to host memory
     SyclHostMemoryHeap<SyclRGBA, 2> img_hmh(imgSize, queue);
-    img_hmh.copyFrom(in_img_dmp, queue, sycl::event()).wait();
+    img_hmh.copyFrom(in_img_dmp, sycl::event()).wait();
 
     // copy image from host memory to an Image
     image::Image<image::RGBfColor> img(imgSize.x(), imgSize.y(), true, {0.f, 0.f, 0.f});

@@ -353,11 +353,11 @@ void Refine::exportVolumeInformation(const Tile& tile, const std::string& name)
 
     // copy device similarity volume to host memory
     SyclHostMemoryHeap<TSimRefine, 3> volumeSim_hmh(_volumeRefineSim_dmp.getSize(), _queue);
-    volumeSim_hmh.copyFrom(_volumeRefineSim_dmp, _queue, sycl::event()).wait();
+    volumeSim_hmh.copyFrom(_volumeRefineSim_dmp, sycl::event()).wait();
 
     // copy device SGM upscale depth/sim map to host memory
     SyclHostMemoryHeap<sycl::float2, 2> depthPixSizeMapSgmUpscale_hmh(_sgmDepthPixSizeMap_dmp.getSize(), _queue);
-    depthPixSizeMapSgmUpscale_hmh.copyFrom(_sgmDepthPixSizeMap_dmp, _queue, sycl::event()).wait();
+    depthPixSizeMapSgmUpscale_hmh.copyFrom(_sgmDepthPixSizeMap_dmp, sycl::event()).wait();
 
     if (_refineParams.exportIntermediateCrossVolumes)
     {

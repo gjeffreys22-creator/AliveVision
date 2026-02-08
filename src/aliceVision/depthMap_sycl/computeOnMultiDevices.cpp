@@ -13,6 +13,17 @@
 #include <aliceVision/depthMap_sycl/sycl/planeSweeping/similarity.hpp>
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
 
+static auto async_handler_object = [] (sycl::exception_list exceptions) {
+  for (auto e : exceptions) {
+    try {
+      std::rethrow_exception(e);
+    } catch (sycl::exception const &e) {
+        ALICEVISION_LOG_INFO("Caught asynchronous SYCL exception " << e.code() << ": \""
+                             << e.what() << "\" Warning: Only allocation faliures will dealt with!");
+    }
+  }
+};
+
 namespace aliceVision {
 namespace depthMap {
 
@@ -56,7 +67,7 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
     {
         const sycl::device& device = devices[0];
         ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
-        sycl::queue queue = sycl::queue(device);
+        sycl::queue queue = sycl::queue(device, async_handler_object);
         devicejob.compute(queue, cams);
     }
     else
@@ -101,7 +112,7 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
             const sycl::device& device = devices.at(deviceId);
             if(camsToCompute.size()>0) // Check to make sure we have been assigned at least one image
             {
-                sycl::queue queue = sycl::queue(device); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
+                sycl::queue queue = sycl::queue(device, async_handler_object); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
 
                 ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbThreads << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
                 ALICEVISION_LOG_DEBUG("Device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " has work share " << deviceCapacities.at(deviceId)/totalCapacity << " or " << camsToCompute.size() << " (of " << cams.size() << ") cameras");

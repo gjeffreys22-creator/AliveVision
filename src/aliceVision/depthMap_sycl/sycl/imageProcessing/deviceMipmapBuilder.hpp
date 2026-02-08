@@ -103,9 +103,9 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
                 {
                     for(int j = -downscale; j <= downscale; j++)
                     {
-                        const sycl::float4 sampPix = *(in_img_buf + get2DAddress(in_img_size,
-                                                                                 ((coords * downscale).convert<int>() +
-                                                                                  sycl::int2(j, i)).convert<uint>()));
+                        const sycl::float4 sampPix = *(in_img_buf + getAddress<2>(in_img_size,
+                                                                                  ((coords * downscale).convert<int>() +
+                                                                                   sycl::int2(j, i)).convert<uint>()));
                         const float factor = getGauss(downscale - 1, i + downscale) *
                             getGauss(downscale - 1, j + downscale); // domain factor
 
@@ -117,7 +117,7 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
             }
             else
             {
-                inPix = *(in_img_buf + get2DAddress(in_img_size, coords));
+                inPix = *(in_img_buf + getAddress<2>(in_img_size, coords));
             }
             // compute output CIELAB
             // RGB(0, 1) to XYZ(0, 1) to CIELAB(0, 255)

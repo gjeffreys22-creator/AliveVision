@@ -10,23 +10,10 @@
 #include <aliceVision/depthMap_sycl/sycl/CameraParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/matrix.hpp>
 
-namespace aliceVision {
-namespace depthMap {
-
-void DeviceCache::clear(const sycl::queue& queue)
-{
-    // get the current device id
-    const uintptr_t ptr = (uintptr_t)(&queue);
-
-    // erase SingleDeviceCache data (if it exists)
-    _cachePerDevice.erase(ptr);
-}
-
-DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::queue& queue)
-{
-	const sycl::device& device = queue.get_device();
+inline static size_t hash_queue(const sycl::queue& queue) {
+    const sycl::device& device = queue.get_device();
     // get unique id
-    size_t id{0};
+    size_t id;
     {
         const std::hash<std::string> strhsr{};
         const std::hash<uint> inthsr{};
@@ -34,10 +21,20 @@ DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::q
         id = inthsr(device.get_info<sycl::info::device::vendor_id>()) +
             strhsr(platform.get_info<sycl::info::platform::name>()); // + has the advantage of avoiding collisions around zero, unlike xor. It's also fast, and commutativity is not a problem for our usecase
     }
+    return id;
+}
+
+namespace aliceVision {
+namespace depthMap {
+
+DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::queue& queue)
+{
+    // get unique id
+    const size_t id = hash_queue(queue);
 
     // Used for debug messages
-    const auto deviceName = device.get_info<sycl::info::device::name>();
-    ALICEVISION_LOG_TRACE(deviceName << ": has hash " << id);
+    //const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
+    //ALICEVISION_LOG_TRACE(deviceName << ": has hash " << id);
 
     // find the current SingleDeviceCache
     auto it = _cachePerDevice.find(id);
@@ -53,6 +50,12 @@ DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::q
 
     // return current SingleDeviceCache reference
     return it->second;
+}
+
+void DeviceCache::clear(const sycl::queue& queue)
+{
+    const size_t id = hash_queue(queue);
+    _cachePerDevice.erase(id);
 }
 
 void DeviceCache::addMipmapImage(int camId,
