@@ -72,7 +72,6 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
             {
                 SyclHostMemoryHeap<sycl::float2, 2> in_depthSimMap_hmh(in_depthSimMap_dmp.getSize(), queue);
 
-#pragma omp parallel for
                 for (int x = 0; x < width; ++x)
                     for (int y = 0; y < height; ++y)
                         in_depthSimMap_hmh(size_t(x), size_t(y)) = sycl::float2(in_depthMap(y, x), 1.f);

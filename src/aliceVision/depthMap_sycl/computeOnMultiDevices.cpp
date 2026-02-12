@@ -66,8 +66,8 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
     if (nbThreads == 1)
     {
         const sycl::device& device = devices[0];
-        ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
-        sycl::queue queue = sycl::queue(device, async_handler_object);
+       ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
+        sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()});
         devicejob.compute(queue, cams);
     }
     else
@@ -82,12 +82,16 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
         for (int i = 0; i<nbThreads; i++)
         {
             const sycl::device& device = devices.at(i);
-            const uint32_t freq = device.get_info<sycl::info::device::name>() == "AdaptiveCpp OpenMP host device" ? 4000 : device.get_info<sycl::info::device::max_clock_frequency>(); // OpenMP doens't provide a measure of cpu freq
-            float deviceCapacity = device.get_info<sycl::info::device::max_compute_units>()*freq; // functional if perhaps crude
-            ALICEVISION_LOG_DEBUG("Device " << devices.at(i).get_info<sycl::info::device::name>()
+
+            // functional if perhaps crude
+            // note that AdaptiveCPP's OpenMP CPU backend has max_clock_frequency 0, which means we will only use it if it's the only device available. Preliminary testing shows that trying to use it alongside other devices just slows everything down
+            const float deviceCapacity = device.get_info<sycl::info::device::max_compute_units>()*device.get_info<sycl::info::device::max_clock_frequency>();
+
+            ALICEVISION_LOG_DEBUG("Device " << device.get_info<sycl::info::device::name>()
                                   << " has relative power measure of " << deviceCapacity
-                                  << " with " << devices.at(i).get_info<sycl::info::device::max_compute_units>() << " CUs"
-                                  << " at " << freq << "MHz");
+                                  << " with " << device.get_info<sycl::info::device::max_compute_units>() << " CUs"
+                                  << " at " << device.get_info<sycl::info::device::max_clock_frequency>() << "MHz");
+
             totalCapacity += deviceCapacity;
             deviceCapacities.at(i) = deviceCapacity;
         }
@@ -95,16 +99,16 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
 
         for (int i = 0; i<nbThreads; i++)
         {
-            auto start = cams.begin() + int(allocatedCapacity/totalCapacity*cams.size());
+            auto start = cams.begin() + lround(allocatedCapacity/totalCapacity*cams.size());
             allocatedCapacity += deviceCapacities.at(i);
-            auto end = (i == nbThreads - 1) ? cams.end() : cams.begin() + int(allocatedCapacity/totalCapacity*cams.size()); // end refers to the past-the-end element, no need to subtract one
+            auto end = (i == nbThreads - 1) ? cams.end() : cams.begin() + lround(allocatedCapacity/totalCapacity*cams.size()); // end refers to the past-the-end element, no need to subtract one
             deviceCams.at(i) = std::vector<int>(start,end);
         }
 
         // backup max threads to keep potentially previously set value
         int previous_count_threads = omp_get_max_threads();
-        omp_set_num_threads(nbThreads);  // create as many CPU threads as there are SYCL devices
-#pragma omp parallel
+
+#pragma omp parallel default(shared) num_threads(nbThreads)
         {
             const int cpuThreadId = omp_get_thread_num();
             const int deviceId = cpuThreadId % nbThreads;
@@ -112,10 +116,10 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
             const sycl::device& device = devices.at(deviceId);
             if(camsToCompute.size()>0) // Check to make sure we have been assigned at least one image
             {
-                sycl::queue queue = sycl::queue(device, async_handler_object); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
+                sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()}); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
 
                 ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbThreads << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
-                ALICEVISION_LOG_DEBUG("Device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " has work share " << deviceCapacities.at(deviceId)/totalCapacity << " or " << camsToCompute.size() << " (of " << cams.size() << ") cameras");
+                ALICEVISION_LOG_DEBUG("Device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " has work share " << deviceCapacities.at(deviceId)/totalCapacity << " or " << camsToCompute.size() << " (of " << cams.size() << ", factor " << float(camsToCompute.size())/float(cams.size()) <<") cameras");
 
                 devicejob.compute(queue, camsToCompute);
             }

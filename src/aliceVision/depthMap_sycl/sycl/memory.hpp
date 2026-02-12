@@ -13,6 +13,7 @@
 #include <sycl/sycl.hpp>
 
 #include <aliceVision/system/Logger.hpp>
+#include <aliceVision/mvsUtils/fileIO.hpp>
 #include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
 
 #include <stdio.h>
@@ -37,6 +38,7 @@ using SyclColorBaseType = float;
     #endif  // ALICEVISION_DEPTHMAP_TEXTURE_USE_HALF
 #endif      // ALICEVISION_DEPTHMAP_TEXTURE_USE_UCHAR
 using SyclRGBA = sycl::vec<SyclColorBaseType, 4>;
+using SyclRGB = sycl::vec<SyclColorBaseType, 3>;
 
 /*********************************************************************************
  * forward declarations
@@ -127,7 +129,7 @@ constexpr std::strong_ordering operator<=>(const SyclSizeBase<Dim>& s1, const Sy
         if (s1[i] < s2[i])
             return std::strong_ordering::less;
         else if (s1[i] > s2[i])
-            bool overflow = true;
+           overflow = true;
     }
 
     return overflow ? std::strong_ordering::greater : std::strong_ordering::equal;
@@ -359,8 +361,13 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
     // see below with copy() functions
     inline sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
 
+
     inline Type* getBuffer() { return buffer; }
     inline const Type* getBuffer() const { return buffer; }
+
+    inline sycl::queue& getQueue() { return queue; }
+    inline const sycl::queue& getQueue() const { return queue; }
+
     inline Type& operator()(size_t x) { return buffer[x]; }
     inline const Type& operator()(size_t x) const { return buffer[x]; }
 
@@ -833,6 +840,80 @@ template<class Type>
 inline void copy(SyclDeviceMemory<Type>& _dst, const Type* buffer, const size_t numelems)
 {
     _dst.copyFrom(buffer, numelems);
+}
+
+inline sycl::event copy(SyclHostMemoryHeap<sycl::float4, 2>& dst,
+                        const image::Image<image::RGBAfColor>& img,
+                        sycl::event prerequisite)
+{
+    /* copy image from imageCache to SYCL device-side image buffer
+     * sycl::float4 and RGBA floating-point color should have the same memory layout
+     * image::Image and SyclHostMemoryHeap both use row-major order
+     */
+    static_assert(sizeof(sycl::float4) == sizeof(image::RGBAfColor));
+    assert(img.width() == dst.getUnitsInDim(0));
+    assert(img.height() == dst.getUnitsInDim(1));
+    return dst.getQueue().memcpy((unsigned char*)img.data(), dst.getBytePtr(), dst.getUnitsTotal()*sizeof(sycl::float4), prerequisite);
+}
+
+template<typename T>
+inline void copy(SyclHostMemoryHeap<sycl::vec<T, 3>, 2>& dst,
+                 const image::Image<image::RGBfColor>& img)
+{
+    const int width = img.width();
+    const int height = img.width();
+    assert(width == dst.getUnitsInDim(0));
+    assert(height == dst.getUnitsInDim(1));
+    // copy image from host memory to output images
+    for (int x = 0; x < width; ++x)
+    {
+        for (int y = 0; y < height; ++y)
+        {
+            const image::RGBfColor value_in = img(y, x);
+            sycl::vec<T, 3>& value_out = dst(size_t(x), size_t(y));
+            value_out.x() = value_in.r();
+            value_out.y() = value_in.g();
+            value_out.z() = value_in.b();
+        }
+    }
+    /* doesn't work as sycl::float3 is 16 byte aligned
+    static_assert(sizeof(sycl::float3) == sizeof(image::RGBfColor));
+    assert(img->width() == this->getUnitsInDim(0));
+    assert(img->height() == this->getUnitsInDim(1));
+    return queue.memcpy((unsigned char*)img.data(), dst.getBytePtr(), dst.getUnitsTotal()*sizeof(sycl::float3), prerequisite);
+    */
+}
+
+inline sycl::event copy(image::Image<image::RGBAfColor>& img,
+                        SyclHostMemoryHeap<sycl::float4, 2>& src,
+                        sycl::event prerequisite)
+{
+    static_assert(sizeof(sycl::float4) == sizeof(image::RGBAfColor));
+    assert(img.width() == src.getUnitsInDim(0));
+    assert(img.height() == src.getUnitsInDim(1));
+    return src.getQueue().memcpy(src.getBytePtr(), (unsigned char*)img.data(), src.getUnitsTotal()*sizeof(sycl::float4), prerequisite);
+}
+
+template<typename T>
+inline void copy(image::Image<image::RGBfColor>& img,
+                 const SyclHostMemoryHeap<sycl::vec<T, 3>, 2>& src)
+{
+    const int width = img.width();
+    const int height = img.width();
+    assert(width == src.getUnitsInDim(0));
+    assert(height == src.getUnitsInDim(1));
+    // copy image from host memory to output images
+    for (int x = 0; x < width; ++x)
+    {
+        for (int y = 0; y < height; ++y)
+        {
+            const sycl::float3 value_in = src(size_t(x), size_t(y)).template convert<float>();
+            image::RGBfColor& value_out = img(y, x);
+            value_out.r() = value_in.x();
+            value_out.g() = value_in.y();
+            value_out.b() = value_in.z();
+        }
+    }
 }
 
 }  // namespace depthMap

@@ -241,15 +241,16 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
     const SyclSize<2>& out_mapDim = out_upscaledDepthPixSizeMap_dmp.getSize();
     const SyclSize<2>& in_mapDim = in_sgmDepthThicknessMap_dmp.getSize();
     const float ratio = float(in_mapDim.x()) / float(out_mapDim.x());
+
+    // constants
     const bool interpolate = refineParams.interpolateMiddleDepth; // AdaptiveCPP will automatically generate specialized kernels, so this way we reduce code duplication
     const sycl::uint2 roiBegin = sycl::uint2(roi.x.begin, roi.y.begin);
     const sycl::uint2 roiSize = sycl::uint2(roi.width(), roi.height());
     const uint stepXY = refineParams.stepXY;
     const float halfNbDepths = refineParams.halfNbDepths;
 
-    // get R mipmap image level and dimensions
+    // get R mipmap image level
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
-    const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(refineParams.scale);
 
     // Accessors
     SyclDevicePitchedAccess out_upscaledDepthPixSizeMap_acc = SyclDevicePitchedAccess(out_upscaledDepthPixSizeMap_dmp);
@@ -466,9 +467,8 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
                                                     const ROI& roi,
                                                     sycl::queue& queue, sycl::event prerequisite)
 {
-    // get R mipmap image level and dimensions
+    // get R mipmap image level
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
-    const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(refineParams.scale);
 
     // initialize depth/sim map optimized with SGM depth/pixSize map
     prerequisite = out_optimizeDepthSimMap_dmp.copyFrom(in_sgmDepthPixSizeMap_dmp, prerequisite);
@@ -532,9 +532,6 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
 
             h.parallel_for(sycl::range(roi.width(), roi.height()), [=] (sycl::id<2> id) {
                 const sycl::uint2 rCoords = sycl::uint2(id[0], id[1]);
-
-                // corresponding image coordinates
-                const sycl::uint2 iCoords = (roiBegin + rCoords) * stepXY;
 
                 // SGM upscale (rough) depth/pixSize
                 const sycl::float2 sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(rCoords);

@@ -34,9 +34,6 @@ void exportSimilaritySamplesCSV(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_
 {
     const ROI downscaledRoi = downscaleROI(roi, sgmParams.scale * sgmParams.stepXY);
 
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
-
     const int sampleSize = 3;
 
     const int xOffset = std::floor(downscaledRoi.width() / (sampleSize + 1.0f));
@@ -94,8 +91,6 @@ void exportSimilaritySamplesCSV(const SyclHostMemoryHeap<TSimRefine, 3>& in_volu
     const ROI downscaledRoi = downscaleROI(roi, refineParams.scale * refineParams.stepXY);
 
     const size_t volDimZ = in_volumeSim_hmh.getSize().z();
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
 
     const int sampleSize = 3;
 
@@ -159,8 +154,6 @@ void exportSimilarityVolume(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim_hmh,
     IndexT landmarkId = 0;
 
     const auto volDim = in_volumeSim_hmh.getSize();
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
 
     for (int vy = 0; vy < volDim[1]; vy += xyStep)
     {
@@ -206,8 +199,6 @@ void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSim, 3>& in_volumeSim
     IndexT landmarkId = 0;
 
     const auto volDim = in_volumeSim_hmh.getSize();
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
 
     for (int vz = 0; vz < in_depths.size(); ++vz)
     {
@@ -256,8 +247,6 @@ void exportSimilarityVolumeCross(const SyclHostMemoryHeap<TSimRefine, 3>& in_vol
     sfmData::SfMData pointCloud;
 
     const auto volDim = in_volumeSim_hmh.getSize();
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
 
     IndexT landmarkId = 0;
 
@@ -314,8 +303,6 @@ void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSim, 3>& in_
     sfmData::SfMData pointCloud;
 
     const auto volDim = in_volumeSim_hmh.getSize();
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
     const size_t vy = size_t(divideRoundUp(int(volDim.y()), 2));  // center only
 
     const Point3d planen = (mp.iRArr[camIndex] * Point3d(0.0f, 0.0f, 1.0f)).normalize();
@@ -386,8 +373,6 @@ void exportSimilarityVolumeTopographicCut(const SyclHostMemoryHeap<TSimRefine, 3
     sfmData::SfMData pointCloud;
 
     const auto volDim = in_volumeSim_hmh.getSize();
-    const size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    const size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
     const size_t vy = size_t(divideRoundUp(int(volDim.y()), 2));  // center only
 
     // compute min and max similarity values
@@ -464,11 +449,9 @@ void exportColorVolume(const SyclHostMemoryHeap<sycl::float4, 3>& in_volumeSim_h
     sfmData::SfMData pointCloud;
     int xyStep = 10;
 
-    IndexT landmarkId;
+    IndexT landmarkId = 0;
 
     auto volDim = in_volumeSim_hmh.getSize();
-    size_t spitch = in_volumeSim_hmh.getBytesPaddedUpToDim(1);
-    size_t pitch = in_volumeSim_hmh.getBytesPaddedUpToDim(0);
 
     ALICEVISION_LOG_DEBUG("DepthMap exportColorVolume: " << volDim[0] << " x " << volDim[1] << " x " << nbDepths << ", volDim[2]=" << volDim[2]
                                                          << ", xyStep=" << xyStep << ".");

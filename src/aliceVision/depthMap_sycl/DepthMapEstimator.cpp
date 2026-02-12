@@ -115,9 +115,9 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     ALICEVISION_LOG_DEBUG(deviceName << ": need to process " << tiles.size() << " tiles");
 
     // constants
-    const bool hasRcSameDownscale = (_sgmParams.scale == _refineParams.scale);  // we only need one camera params per image
-    const bool hasRcWithoutDownscale =
-      _sgmParams.scale == 1 || (_depthMapParams.useRefine && _refineParams.scale == 1);  // we need R camera params SGM (downscale = 1)
+    //const bool hasRcSameDownscale = (_sgmParams.scale == _refineParams.scale);  // we only need one camera params per image
+    //const bool hasRcWithoutDownscale =
+    //  _sgmParams.scale == 1 || (_depthMapParams.useRefine && _refineParams.scale == 1);  // we need R camera params SGM (downscale = 1)
     //const int nbCameraParamsPerSgm =
     //  (1 + _depthMapParams.maxTCams) + (hasRcWithoutDownscale ? 0 : 1);  // number of Sgm camera parameters per R camera
     //const int nbCameraParamsPerRefine =
@@ -266,6 +266,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 {
                     deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
                 }
+
                 // allocate refine object
                 if (createNewObjects)
                 {
@@ -351,6 +352,10 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             }
 
             tilesDispatched++;
+
+            const Tile& running = tiles.at(tilesFinished);
+            if(tileStatuses.at(running.rc - firstTileRc).at(running.id).get_info<sycl::info::event::command_execution_status>() == sycl::info::event_command_status::complete) // If we have work that is finished, free that memory
+                break;
         }
 
         ALICEVISION_LOG_TRACE(deviceName << ": begining readback of tile " << tilesFinished);
@@ -406,6 +411,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     int lastRc = tiles.at(tiles.size() - 1).rc;
 
     // write depth/sim map result
+#pragma omp parallel for
     for (int c = firstRc; c <= lastRc; ++c)
     {
         const int batchCamIndex = c % nbRc;
@@ -426,6 +432,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     {
         ALICEVISION_LOG_DEBUG(deviceName << ": merging tiles into images");
         // merge tiles if needed and desired
+#pragma omp parallel for
         for (int rc : cams)
         {
             if (_sgmParams.exportIntermediateDepthSimMaps)

@@ -129,44 +129,24 @@ void writeFloat3Map(int rc,
     // copy map from host memory to an Image
     image::Image<image::RGBfColor> map(width, height, true, {0.f, 0.f, 0.f});
 
-    for (size_t x = 0; x < size_t(width); ++x)
-    {
-        for (size_t y = 0; y < size_t(height); ++y)
-        {
-            const sycl::float3& rgba_hmh = map_hmh(x, y);
-            image::RGBfColor& rgb = map(int(y), int(x));
-            rgb.r() = rgba_hmh.x();
-            rgb.g() = rgba_hmh.y();
-            rgb.b() = rgba_hmh.z();
-        }
-    }
+    copy(map, map_hmh);
 
     // write map from the image buffer
     mvsUtils::writeMap(rc, mp, fileType, tileParams, roi, map, scale, step, (name.empty()) ? "" : "_" + name);
 }
 
-void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGBA, 2>& in_img_dmp, sycl::queue& queue, const std::string& path)
+void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGB, 2>& in_img_dmp, sycl::queue& queue, const std::string& path)
 {
     const SyclSize<2>& imgSize = in_img_dmp.getSize();
 
     // copy image from device pitched memory to host memory
-    SyclHostMemoryHeap<SyclRGBA, 2> img_hmh(imgSize, queue);
+    SyclHostMemoryHeap<SyclRGB, 2> img_hmh(imgSize, queue);
     img_hmh.copyFrom(in_img_dmp, sycl::event()).wait();
 
     // copy image from host memory to an Image
     image::Image<image::RGBfColor> img(imgSize.x(), imgSize.y(), true, {0.f, 0.f, 0.f});
 
-    for (size_t x = 0; x < imgSize.x(); ++x)
-    {
-        for (size_t y = 0; y < imgSize.y(); ++y)
-        {
-            const SyclRGBA& rgba_hmh = img_hmh(x, y);
-            image::RGBfColor& rgb = img(int(y), int(x));
-            rgb.r() = rgba_hmh.x();
-            rgb.g() = rgba_hmh.y();
-            rgb.b() = rgba_hmh.z();
-        }
-    }
+    copy(img, img_hmh);
 
     // write the image buffer
     image::writeImage(

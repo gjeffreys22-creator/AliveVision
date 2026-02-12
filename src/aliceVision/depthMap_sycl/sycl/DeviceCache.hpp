@@ -47,13 +47,13 @@ class DeviceCache
      * @param[in] mp the multi-view parameters
      * @param[in] queue the queue to identify sycl device/context pair
      */
-void addMipmapImage(int camId,
-                    int minDownscale,
-                    int maxDownscale,
-                    mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>& imageCache,
-                    const mvsUtils::MultiViewParams& mp,
-                    bool& allocSuccess,
-                    sycl::queue& queue);
+    void addMipmapImage(int camId,
+                        int minDownscale,
+                        int maxDownscale,
+                        mvsUtils::ImagesCache<image::Image<image::RGBAfColor>>& imageCache,
+                        const mvsUtils::MultiViewParams& mp,
+                        bool& allocSuccess,
+                        sycl::queue& queue);
 
     /**
      * @brief Request a mipmap image in current device cache.

@@ -94,12 +94,8 @@ void DeviceCache::addMipmapImage(int camId,
     SyclSize<2> imgSize(img->width(), img->height());
     SyclHostMemoryHeap<sycl::float4, 2> img_hmh(imgSize, queue);
 
-    /* copy image from imageCache to SYCL device-side image buffer
-     * sycl::float4 and RGBA floating-point color should have the same memory layout
-     * image::Image and SyclHostMemoryHeap both use row-major order
-     */
-    static_assert(sizeof(sycl::float4)==sizeof(image::RGBAfColor));
-    queue.memcpy(img->data(), img_hmh.getBuffer(), img_hmh.getUnitsTotal()*sizeof(image::RGBAfColor)).wait();
+    // copy image from imageCache to SYCL device-side image buffer
+    copy(img_hmh, *img, sycl::event()).wait();
 
     ALICEVISION_LOG_TRACE(deviceName << ": Building mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 
@@ -110,6 +106,9 @@ void DeviceCache::addMipmapImage(int camId,
             std::piecewise_construct,
             std::forward_as_tuple(img_hmh, minDownscale, maxDownscale, allocSuccess, queue),
             std::forward_as_tuple(1)));
+
+    if (not allocSuccess)
+        currentDeviceCache.mipmaps_ctd.erase(camId); // Don't keep corrupted image around
 
     ALICEVISION_LOG_TRACE(deviceName << ": Built mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 }
