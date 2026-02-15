@@ -56,7 +56,7 @@ Sgm::Sgm(const mvsUtils::MultiViewParams& mp,
     {
         const SyclSize<1> depthsDim(_sgmParams.maxDepths);
 
-        allocationSuccess &= _depths_hmh.allocate(depthsDim);
+        _depths_hmh.allocate(depthsDim);
         allocationSuccess &= _depths_dmp.allocate(depthsDim);
     }
 
@@ -276,7 +276,7 @@ sycl::event Sgm::computeSimilarityVolumes(const Tile& tile, const SgmDepthList& 
     // update second best uninitialized similarity volume values with first best similarity volume values
     // - allows to avoid the particular case with a single tc (second best volume has no valid similarity values)
     // - useful if a tc alone contributes to the calculation of a subpart of the similarity volume
-    if (_sgmParams.updateUninitializedSim)  // should always be true, false for debug purposes
+    if (_sgmParams.updateUninitializedSim) [[likely]] // should always be true, false for debug purposes
     {
         ALICEVISION_LOG_DEBUG(tile << "SGM Update uninitialized similarity volume values from best similarity volume.");
 

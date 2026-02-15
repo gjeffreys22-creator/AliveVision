@@ -39,7 +39,7 @@ void copyFloat2Map(image::Image<float>& out_mapX,
     {
         for (int y = 0; y < height; ++y)
         {
-            const sycl::float2& value = in_map_hmh(size_t(x), size_t(y));
+            const sycl::float2 value = in_map_hmh(size_t(x), size_t(y));
             out_mapX(y, x) = value.x();
             out_mapY(y, x) = value.y();
         }

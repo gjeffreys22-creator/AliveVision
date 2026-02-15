@@ -552,10 +552,10 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
                 {
                     const sycl::float2 depthSmoothStepEnergy = getCellSmoothStepEnergy(camParams, inout_tmpOptDepthMap_acc, rCoords.convert<float>(), roiBegin.convert<float>()); // (smoothStep, energy)
                     float stepToSmoothDepth = depthSmoothStepEnergy.x();
-                    stepToSmoothDepth = copysignf(fminf(fabsf(stepToSmoothDepth), sgmPixSize / 10.0f), stepToSmoothDepth);
+                    stepToSmoothDepth = sycl::copysign(sycl::fmin(sycl::fabs(stepToSmoothDepth), sgmPixSize / 10.0f), stepToSmoothDepth);
                     const float depthEnergy = depthSmoothStepEnergy.y(); // max angle with neighbors
                     float stepToFineDM = refineDepth - depthOpt; // distance to refined/noisy input depth map
-                    stepToFineDM = copysignf(fminf(fabsf(stepToFineDM), sgmPixSize / 10.0f), stepToFineDM);
+                    stepToFineDM = sycl::copysign(sycl::fmin(sycl::fabs(stepToFineDM), sgmPixSize / 10.0f), stepToFineDM);
 
                     const float stepToRoughDM = sgmDepth - depthOpt; // distance to smooth/robust input depth map
                     const float imgColorVariance = inout_imgVariance_acc(rCoords);

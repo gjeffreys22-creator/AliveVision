@@ -25,11 +25,11 @@ struct Patch
     float d;  //< pixel size
 };
 
-inline void rotPointAroundVect(sycl::float3& out, sycl::float3& X, sycl::float3& vect, int angle)
+inline void rotPointAroundVect(sycl::float3& out, const sycl::float3& X, const sycl::float3& vect, const int& angle)
 {
     double ux, uy, uz, vx, vy, vz, wx, wy, wz, sa, ca, x, y, z, u, v, w;
 
-    double sizeX = sqrt(dot(X, X));
+    double sizeX = sycl::length(X);
     x = X.x() / sizeX;
     y = X.y() / sizeX;
     z = X.z() / sizeX;
@@ -47,8 +47,8 @@ inline void rotPointAroundVect(sycl::float3& out, sycl::float3& X, sycl::float3&
     wx = w * x;
     wy = w * y;
     wz = w * z;
-    sa = sin((double)angle * (std::numbers::pi / 180.0f));
-    ca = cos((double)angle * (std::numbers::pi / 180.0f));
+    sa = sycl::sin((double)angle * (std::numbers::pi / 180.0));
+    ca = sycl::cos((double)angle * (std::numbers::pi / 180.0));
     x = u * (ux + vy + wz) + (x * (v * v + w * w) - u * (vy + wz)) * ca + (-wy + vz) * sa;
     y = v * (ux + vy + wz) + (y * (u * u + w * w) - v * (ux + wz)) * ca + (wx - uz) * sa;
     z = w * (ux + vy + wz) + (z * (u * u + v * v) - w * (ux + vy)) * ca + (-vx + uy) * sa;
@@ -59,7 +59,7 @@ inline void rotPointAroundVect(sycl::float3& out, sycl::float3& X, sycl::float3&
     out *= sizeX/u;
 }
 
-inline void rotatePatch(Patch& ptch, int rx, int ry)
+inline void rotatePatch(Patch& ptch, const int& rx, const int& ry)
 {
     sycl::float3 n, y, x;
 
@@ -76,7 +76,7 @@ inline void rotatePatch(Patch& ptch, int rx, int ry)
     ptch.x = x;
 }
 
-inline void movePatch(Patch& ptch, int pt)
+inline void movePatch(Patch& ptch, const int& pt)
 {
     // sycl::float3 v = ptch.p-rC;
     // normalize(v);
@@ -87,7 +87,7 @@ inline void movePatch(Patch& ptch, int pt)
     ptch.p = p;
 }
 
-inline void computeRotCS(sycl::float3& xax, sycl::float3& yax, sycl::float3& n)
+inline void computeRotCS(sycl::float3& xax, sycl::float3& yax, const sycl::float3& n)
 {
     xax.x() = -n.y() + n.z(); // get any cross product
     xax.y() = +n.x() + n.z();
@@ -294,9 +294,9 @@ inline void computeRcTcMipmapLevels(float& out_rcMipmapLevel,
     }
 }
 
-inline int angleBetwUnitV1andUnitV2(sycl::float3& V1, sycl::float3& V2)
+inline int angleBetwUnitV1andUnitV2(const sycl::float3& V1, const sycl::float3& V2)
 {
-    return (int)sycl::fabs(acos(sycl::dot(V1, V2)) / (std::numbers::pi / 180.0f));
+    return (int)sycl::fabs(sycl::acos(sycl::dot(V1, V2)) / (std::numbers::pi / 180.0f));
 }
 
 /*
@@ -346,7 +346,7 @@ inline float getPatchPixSize(Patch &ptch)
 }
 */
 
-inline void computeHomography(sycl::marray<float, 9> out_H,
+inline void computeHomography(sycl::marray<float, 9>& out_H,
                               const CameraParams& rcDeviceCamParams,
                               const CameraParams& tcDeviceCamParams,
                               const sycl::float3& in_p,
@@ -439,7 +439,7 @@ static float compNCCbyH(const DeviceCameraParams& rcDeviceCamParams,
  * @return similarity value in range (-1.f, 0.f) or (0.f, 1.f) if TinvertAndFilter enabled
  *         special cases:
  *          -> infinite similarity value: 1
- *          -> invalid/uninitialized/masked similarity: CUDART_INF_F
+ *          -> invalid/uninitialized/masked similarity: std::numeric_limist<float>::infinity()
  */
 template<bool TInvertAndFilter>
 inline float compNCCby3DptsYK(const CameraParams& rcDeviceCamParams,

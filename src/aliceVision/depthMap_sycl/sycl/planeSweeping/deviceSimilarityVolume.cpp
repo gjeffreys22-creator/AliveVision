@@ -77,7 +77,7 @@ sycl::event sycl_volumeUpdateUninitializedSimilarity(const SyclDeviceMemoryPitch
         h.depends_on(prerequisite);
 
         h.parallel_for(in_volBestSim_dmp.getUnitsTotal(), [=](auto idx) {
-            TSim* inout_val = &inout_v_ptr[idx];
+            TSim* inout_val = inout_v_ptr + idx;
             if (*inout_val >= 255.f)
                 *inout_val = in_v_ptr[idx];
         });
@@ -180,7 +180,6 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                                          useConsistentScale,
                                                          patch);
             }
-
             if(fsim == std::numeric_limits<float>::infinity()) // invalid similarity
             {
                 fsim = 255.0f; // 255 is the invalid similarity value
@@ -197,7 +196,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
 #ifdef TSIM_USE_FLOAT
                 // no clamp
 #else
-                fsim = fminf(1.0f, fmaxf(0.0f, fsim));
+                fsim = sycl::clamp(fsim, 0.f, 1.f);
 #endif
                 // convert from (0, 1) to (0, 254)
                 // needed to store in the volume in uchar
@@ -208,14 +207,16 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
             TSim& fsim_1st = out_volBestSim_acc(v);
             TSim& fsim_2nd = out_volSecBestSim_acc(v);
 
-            if(TSim(fsim) < fsim_1st)
+            const TSim tfsim = TSim(fsim);
+
+            if(tfsim < fsim_1st)
             {
                 fsim_2nd = fsim_1st;
-                fsim_1st = TSim(fsim);
+                fsim_1st = tfsim;
             }
             else if(fsim < fsim_2nd)
             {
-                fsim_2nd = TSim(fsim);
+                fsim_2nd = tfsim;
             }
         });
     });
@@ -525,27 +526,20 @@ sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefi
             TSimRefine& outSimRef = inout_volSim_acc(v);
 
             // add the output similarity value
-#ifdef TSIM_REFINE_USE_HALF
-            // note: using built-in half addition can give bad results on some gpus
-            //*outSimPtr = __hadd(*outSimPtr, TSimRefine(fsimInvertedFiltered));
-            //*outSimPtr = __hadd(*outSimPtr, __float2half(fsimInvertedFiltered));
-            outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
-#else
             outSimRef += TSimRefine(fsimInvertedFiltered);
-#endif
         });
     });
 }
 
 
 // helper function
-template<class inType, class outType>
-sycl::event volumeCopyXZSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
-                              const SyclDevicePitchedAccess<inType, 3>& in_3dVol,
-                              const unsigned int y,
-                              const sycl::range<2>& range,
-                              const sycl::uint3& axisT,
-                              sycl::queue& queue, sycl::event prerequisite)
+template<typename inType, typename outType>
+sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
+                             const SyclDevicePitchedAccess<inType, 3>& in_3dVol,
+                             const unsigned int y,
+                             const sycl::range<2>& range,
+                             const sycl::uint3& axisT,
+                             sycl::queue& queue, sycl::event prerequisite)
 {
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
@@ -555,7 +549,29 @@ sycl::event volumeCopyXZSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
             v[axisT.x()] = id[0];
             v[axisT.y()] = y;
             v[axisT.z()] = id[1];
-            out_2dImg(sycl::uint2(id[0], id[1])) = in_3dVol(v);
+            out_2dImg(sycl::uint2(id[0], id[1])) = static_cast<outType>(in_3dVol(v));
+        });
+     });
+}
+
+// helper function
+template<typename T>
+sycl::event volumeInitYSlice(SyclDevicePitchedAccess<T, 3>& volume,
+                             const unsigned int y,
+                             const T& cst,
+                             const sycl::range<2>& range,
+                             const sycl::uint3& axisT,
+                             sycl::queue& queue, sycl::event prerequisite)
+{
+    return queue.submit([&](sycl::handler& h) {
+        h.depends_on(prerequisite);
+
+        h.parallel_for(range, [=](sycl::id<2> id) {
+            sycl::uint3 v;
+            v[axisT.x()] = id[0];
+            v[axisT.y()] = y;
+            v[axisT.z()] = id[1];
+            volume(v) = cst;
         });
      });
 }
@@ -598,7 +614,7 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
     // setup ranges
     const sycl::range<2> VolXZ(volDimX, volDimZ);
     const sycl::range<1> ColZ(volDimX);
-    //const sycl::range<2> VolSlide(volDimX, volDimZ);
+    const sycl::range<2> VolXZp1(volDimX, volDimZ-1);
 
     // Pointers
     SyclDeviceMemoryPitched<TSimAcc, 2>* xzSliceForY_dmpPtr   = &inout_volSliceAccA_dmp; // Y slice
@@ -617,15 +633,20 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
     const MipmapImageAccess rcMipmapImage_acc = MipmapImageAccess(rcDeviceMipmapImage);
 
     // Copy the first XZ plane (at Y=0) from 'in_volSim_dmp' into 'xzSliceForYm1_dmpPtr'
-    prerequisite = volumeCopyXZSlice(xzSliceAccs.at(xzSliceForYm1_dmpPtr),
-                                     in_volSim_acc,
-                                     0, /* Y = 0 */
-                                     VolXZ,
-                                     axisT,
-                                     queue, prerequisite);
+    prerequisite = volumeCopyYSlice(xzSliceAccs.at(xzSliceForYm1_dmpPtr),
+                                    in_volSim_acc,
+                                    0, /* Y = 0 */
+                                    VolXZ,
+                                    axisT,
+                                    queue, prerequisite);
 
     // Set the first Y plane from 'out_volAgr_dmp' to 255
-    prerequisite = queue.fill(out_volAgr_dmp.sliceY(0), TSim(255), out_volAgr_dmp.getUnitsInDim(0)*out_volAgr_dmp.getUnitsInDim(2), prerequisite);
+    prerequisite = volumeInitYSlice(out_volAgr_acc,
+                                    0, /* Y = 0 */
+                                    TSim(255),
+                                    VolXZ,
+                                    axisT,
+                                    queue, prerequisite);
 
     for(int iy = 1; iy < volDimY; ++iy)
     {
@@ -652,19 +673,19 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
         });
 
         // Copy the 'y' plane from 'in_volSim_dmp' into 'xzSliceForY'
-        prerequisite = volumeCopyXZSlice(yAcc,
-                                         in_volSim_acc,
-                                         y,
-                                         VolXZ,
-                                         axisT,
-                                         queue, prerequisite);
+        prerequisite = volumeCopyYSlice(yAcc,
+                                        in_volSim_acc,
+                                        y,
+                                        VolXZ,
+                                        axisT,
+                                        queue, prerequisite);
 
         prerequisite = queue.submit([&](sycl::handler& h) {
             h.depends_on(prerequisite);
 
-            h.parallel_for(VolXZ, [=](sycl::id<2> id) {
+            h.parallel_for(VolXZp1, [=](sycl::id<2> id) {
                 const int x = id[0];
-                const int z = id[1];
+                const int z = id[1] + 1;
                 sycl::uint3 v;
                 v[axisT.x()] = x;
                 v[axisT.y()] = y;
@@ -678,47 +699,44 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                 TSimAcc& sim_xz = yAcc(c);
                 float pathCost = 255.0f;
 
-                if((z >= 1) && (z < volDim.z() - 1))
+                float P2 = 0;
+
+                if(_P2 < 0)
                 {
-                    float P2 = 0;
-
-                    if(_P2 < 0)
-                    {
-                        // _P2 convention: use negative value to skip the use of deltaC.
-                        P2 = sycl::fabs(_P2);
-                    }
-                    else
-                    {
-                        const int imX0 = (beginX + v.x()) * step; // current
-                        const int imY0 = (beginY + v.y()) * step;
-
-                        const int imX1 = imX0 - ySign * step * (axisT.y() == 0); // M1
-                        const int imY1 = imY0 - ySign * step * (axisT.y() == 1);
-
-                        const sycl::float4 gcr0 = rcMipmapImage_acc.trilin(sycl::float2(float(imX0), float(imY0)), rcMipmapLevel).convert<float>();
-                        const sycl::float4 gcr1 = rcMipmapImage_acc.trilin(sycl::float2(float(imX1), float(imY1)), rcMipmapLevel).convert<float>();
-                        const float deltaC = sycl::distance(sycl::float3(gcr0.x(), gcr0.y(), gcr0.z()),
-                                                            sycl::float3(gcr1.x(), gcr1.y(), gcr1.z()));
-
-                        // sigmoid f(x) = i + (a - i) * (1 / ( 1 + e^(10 * (x - P2) / w)))
-                        // see: https://www.desmos.com/calculator/1qvampwbyx
-                        // best values found from tests: i = 80, a = 255, w = 80, P2 = 100
-                        // historical values: i = 15, a = 255, w = 80, P2 = 20
-                        P2 = sigmoid(80.f, 255.f, 80.f, _P2, deltaC);
-                    }
-
-                    const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
-                    const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z-1)); // M1: minus 1 over depths
-                    const TSimAcc pathCostMD   = ym1Acc(c);
-                    const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z+1)); // P1: plus 1 over depths
-                    const float minCost = multi_fmin(float(pathCostMD),
-                                                     float(pathCostMDM1 + P1),
-                                                     float(pathCostMDP1 + P1),
-                                                     float(bestCostInColM1 + P2));
-
-                    // if 'pathCostMD' is the minimal value of the depth
-                    pathCost = (sim_xz) + minCost - bestCostInColM1;
+                    // _P2 convention: use negative value to skip the use of deltaC.
+                    P2 = sycl::fabs(_P2);
                 }
+                else
+                {
+                    const int imX0 = (beginX + v.x()) * step; // current
+                    const int imY0 = (beginY + v.y()) * step;
+
+                    const int imX1 = imX0 - ySign * step * (axisT.y() == 0); // M1
+                    const int imY1 = imY0 - ySign * step * (axisT.y() == 1);
+
+                    const sycl::float4 gcr0 = rcMipmapImage_acc.trilin(sycl::float2(float(imX0), float(imY0)), rcMipmapLevel).convert<float>();
+                    const sycl::float4 gcr1 = rcMipmapImage_acc.trilin(sycl::float2(float(imX1), float(imY1)), rcMipmapLevel).convert<float>();
+                    const float deltaC = sycl::distance(sycl::float3(gcr0.x(), gcr0.y(), gcr0.z()),
+                                                        sycl::float3(gcr1.x(), gcr1.y(), gcr1.z()));
+
+                    // sigmoid f(x) = i + (a - i) * (1 / ( 1 + e^(10 * (x - P2) / w)))
+                    // see: https://www.desmos.com/calculator/1qvampwbyx
+                    // best values found from tests: i = 80, a = 255, w = 80, P2 = 100
+                    // historical values: i = 15, a = 255, w = 80, P2 = 20
+                    P2 = sigmoid(80.f, 255.f, 80.f, _P2, deltaC);
+                }
+
+                const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
+                const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z - 1)); // M1: minus 1 over depths
+                const TSimAcc pathCostMD = ym1Acc(c);
+                const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z + 1)); // P1: plus 1 over depths
+                const float minCost = multi_fmin(float(pathCostMD),
+                                                 float(pathCostMDM1 + P1),
+                                                 float(pathCostMDP1 + P1),
+                                                 float(bestCostInColM1 + P2));
+
+                // if 'pathCostMD' is the minimal value of the depth
+                pathCost = sim_xz + minCost - bestCostInColM1;
 
                 // fill the current slice with the new similarity score
                 sim_xz = TSimAcc(pathCost);
@@ -730,8 +748,7 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
 
                 // aggregate into the final output
                 TSim& volume_xyz = out_volAgr_acc(v);
-                const float val = (float(volume_xyz) * float(filteringIndex) + pathCost) / float(filteringIndex + 1);
-                volume_xyz = TSim(val);
+                volume_xyz = TSim(float(volume_xyz) * float(filteringIndex) + pathCost) / float(filteringIndex + 1);
             });
         });
 
@@ -829,7 +846,7 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
             // corresponding output depth/thickness pointer
             sycl::float2& out_bestDepthThicknessRef = out_sgmDepthThicknessMap_acc(v);
 
-            // corresponding output depth/sim pointer or nullptr
+            // corresponding output depth/sim pointer
             sycl::float2& out_bestDepthSimRef = out_sgmDepthSimMap_acc(v);
 
             // find the best depth plane index for the current pixel
@@ -876,8 +893,8 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
             depthPlanes.y() = in_depths_acc(bestZIdx);     // best depth plane
             depthPlanes.z() = in_depths_acc(bestZIdx_p1);  // best depth next plane
 
-            const float bestDepth    = depthPlaneToDepth(rcParams, depthPlanes.y(), pix); // best depth
             const float bestDepth_m1 = depthPlaneToDepth(rcParams, depthPlanes.x(), pix); // previous best depth
+            const float bestDepth    = depthPlaneToDepth(rcParams, depthPlanes.y(), pix); // best depth
             const float bestDepth_p1 = depthPlaneToDepth(rcParams, depthPlanes.z(), pix); // next best depth
 
 #ifdef ALICEVISION_DEPTHMAP_RETRIEVE_BEST_Z_INTERPOLATION
@@ -909,12 +926,12 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
             const float out_bestDepthThickness = sycl::fmax(bestDepth_p1 - out_bestDepth, out_bestDepth - bestDepth_m1) * thicknessMultFactor;
 
             // write output depth/thickness
-            out_bestDepthThicknessRef[0] = out_bestDepth;
-            out_bestDepthThicknessRef[1] = out_bestDepthThickness;
+            out_bestDepthThicknessRef.x() = out_bestDepth;
+            out_bestDepthThicknessRef.y() = out_bestDepthThickness;
 
             // write output depth/sim
-            out_bestDepthSimRef[0] = out_bestDepth;
-            out_bestDepthSimRef[1] = out_bestSim;
+            out_bestDepthSimRef.x() = out_bestDepth;
+            out_bestDepthSimRef.y() = out_bestSim;
         });
     });
 }
@@ -1026,8 +1043,8 @@ sycl::event sycl_volumeRetrieveBestDepthNoSim(SyclDeviceMemoryPitched<sycl::floa
             const float out_bestDepthThickness = sycl::fmax(bestDepth_p1 - out_bestDepth, out_bestDepth - bestDepth_m1) * thicknessMultFactor;
 
             // write output depth/thickness
-            out_bestDepthThicknessRef[0] = out_bestDepth;
-            out_bestDepthThicknessRef[1] = out_bestDepthThickness;
+            out_bestDepthThicknessRef.x() = out_bestDepth;
+            out_bestDepthThicknessRef.y() = out_bestDepthThickness;
         });
     });
 }
@@ -1119,8 +1136,8 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
             const float bestDepth = in_sgmDepthPixSize.x() + sampleSizeOffset;
 
             // write output best depth/sim
-            out_bestDepthSimRef[0] = bestDepth;
-            out_bestDepthSimRef[1] = bestSampleSim;
+            out_bestDepthSimRef.x() = bestDepth;
+            out_bestDepthSimRef.y() = bestSampleSim;
         });
     });
 }

@@ -12,7 +12,7 @@ namespace aliceVision {
 namespace depthMap {
 
 template<int Dim>
-inline size_t getAddress(sycl::vec<uint, Dim> dims, sycl::vec<uint, Dim> coords) { static_assert(false, "Implemented only for 2 and 3 dimensions"); };
+inline size_t getAddress(const sycl::vec<uint, Dim>& dims, const sycl::vec<uint, Dim>& coords) { static_assert(false, "Implemented only for 2 and 3 dimensions"); };
 
 /**
 * @brief
@@ -21,7 +21,7 @@ inline size_t getAddress(sycl::vec<uint, Dim> dims, sycl::vec<uint, Dim> coords)
 * @return
 */
 template<>
-inline size_t getAddress<2>(sycl::uint2 dims, sycl::uint2 coords)
+inline size_t getAddress<2>(const sycl::uint2& dims, const sycl::uint2& coords)
 {
     return coords.x()+
         coords.y()*dims.x();
@@ -34,13 +34,11 @@ inline size_t getAddress<2>(sycl::uint2 dims, sycl::uint2 coords)
 * @return
 */
 template<>
-inline size_t getAddress<3>(sycl::uint3 dims, sycl::uint3 coords)
+inline size_t getAddress<3>(const sycl::uint3& dims, const sycl::uint3& coords)
 {
-    // The unusual memory layout is so that we can use memcpy to extract ZX slices
-    // This functionality is used in seviceSimilarityVolume.cpp -> sycl_volumeAggregatePath
     return coords.x()+
-        coords.z()*dims.x()+
-        coords.y()*dims.z();
+        coords.y()*dims.x()+
+        coords.z()*dims.x()*dims.y();
 }
 
 } // namespace depthMap
