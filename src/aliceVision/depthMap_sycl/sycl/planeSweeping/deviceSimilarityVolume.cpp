@@ -98,12 +98,10 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
 {
     // get mipmap images level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(sgmParams.scale);
-    const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(sgmParams.scale);
-    const size_t rcLevelDim_x = rcLevelDim.x();
-    const size_t rcLevelDim_y = rcLevelDim.y();
-    const SyclSize<2> tcLevelDim = tcDeviceMipmapImage.getDimensions(sgmParams.scale);
-    const size_t tcLevelDim_x = tcLevelDim.x();
-    const size_t tcLevelDim_y = tcLevelDim.y();
+    const SyclSize<2> rcLevelDim_h = rcDeviceMipmapImage.getDimensions(sgmParams.scale);
+    const sycl::uint2 rcLevelDim = sycl::uint2(rcLevelDim_h[0], rcLevelDim_h[1]);
+    const SyclSize<2> tcLevelDim_h = tcDeviceMipmapImage.getDimensions(sgmParams.scale);
+    const sycl::uint2 tcLevelDim = sycl::uint2(tcLevelDim_h[0], tcLevelDim_h[1]);
 
     // get image access
     SyclDevicePitchedAccess<TSim, 3> out_volBestSim_acc(out_volBestSim_dmp);
@@ -152,10 +150,8 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                                                             tcParams,
                                                                             rcDeviceMipmapAcc,
                                                                             tcDeviceMipmapAcc,
-                                                                            rcLevelDim_x,
-                                                                            rcLevelDim_y,
-                                                                            tcLevelDim_x,
-                                                                            tcLevelDim_y,
+                                                                            rcLevelDim,
+                                                                            tcLevelDim,
                                                                             rcMipmapLevel,
                                                                             invGammaC,
                                                                             invGammaP,
@@ -169,10 +165,8 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                                          tcParams,
                                                          rcDeviceMipmapAcc,
                                                          tcDeviceMipmapAcc,
-                                                         rcLevelDim_x,
-                                                         rcLevelDim_y,
-                                                         tcLevelDim_x,
-                                                         tcLevelDim_y,
+                                                         rcLevelDim,
+                                                         tcLevelDim,
                                                          rcMipmapLevel,
                                                          wsh,
                                                          invGammaC,
@@ -236,12 +230,10 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
 {
     // get mipmap images level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
-    const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(refineParams.scale);
-    const size_t rcLevelDim_x = rcLevelDim.x();
-    const size_t rcLevelDim_y = rcLevelDim.y();
-    const SyclSize<2> tcLevelDim = tcDeviceMipmapImage.getDimensions(refineParams.scale);
-    const size_t tcLevelDim_x = tcLevelDim.x();
-    const size_t tcLevelDim_y = tcLevelDim.y();
+    const SyclSize<2> rcLevelDim_h = rcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const sycl::uint2 rcLevelDim = sycl::uint2(rcLevelDim_h[0], rcLevelDim_h[1]);
+    const SyclSize<2> tcLevelDim_h = tcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const sycl::uint2 tcLevelDim = sycl::uint2(tcLevelDim_h[0], tcLevelDim_h[1]);
 
     // get image access
     SyclDevicePitchedAccess<TSimRefine, 3> inout_volSim_acc(inout_volSim_dmp);
@@ -329,10 +321,8 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
                                                                          tcParams,
                                                                          rcDeviceMipmapAcc,
                                                                          tcDeviceMipmapAcc,
-                                                                         rcLevelDim_x,
-                                                                         rcLevelDim_y,
-                                                                         tcLevelDim_x,
-                                                                         tcLevelDim_y,
+                                                                         rcLevelDim,
+                                                                         tcLevelDim,
                                                                          rcMipmapLevel,
                                                                          invGammaC,
                                                                          invGammaP,
@@ -347,10 +337,8 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
                                                       tcParams,
                                                       rcDeviceMipmapAcc,
                                                       tcDeviceMipmapAcc,
-                                                      rcLevelDim_x,
-                                                      rcLevelDim_y,
-                                                      tcLevelDim_x,
-                                                      tcLevelDim_y,
+                                                      rcLevelDim,
+                                                      tcLevelDim,
                                                       rcMipmapLevel,
                                                       wsh,
                                                       invGammaC,
@@ -394,12 +382,10 @@ sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefi
 {
     // get mipmap images level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
-    const SyclSize<2> rcLevelDim = rcDeviceMipmapImage.getDimensions(refineParams.scale);
-    const size_t rcLevelDim_x = rcLevelDim.x();
-    const size_t rcLevelDim_y = rcLevelDim.y();
-    const SyclSize<2> tcLevelDim = tcDeviceMipmapImage.getDimensions(refineParams.scale);
-    const size_t tcLevelDim_x = tcLevelDim.x();
-    const size_t tcLevelDim_y = tcLevelDim.y();
+    const SyclSize<2> rcLevelDim_h = rcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const sycl::uint2 rcLevelDim = sycl::uint2(rcLevelDim_h[0], rcLevelDim_h[1]);
+    const SyclSize<2> tcLevelDim_h = tcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const sycl::uint2 tcLevelDim = sycl::uint2(tcLevelDim_h[0], tcLevelDim_h[1]);
 
     // get image access
     SyclDevicePitchedAccess<TSimRefine, 3> inout_volSim_acc(inout_volSim_dmp);
@@ -486,10 +472,8 @@ sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefi
                                                                          tcParams,
                                                                          rcDeviceMipmapAcc,
                                                                          tcDeviceMipmapAcc,
-                                                                         rcLevelDim_x,
-                                                                         rcLevelDim_y,
-                                                                         tcLevelDim_x,
-                                                                         tcLevelDim_y,
+                                                                         rcLevelDim,
+                                                                         tcLevelDim,
                                                                          rcMipmapLevel,
                                                                          invGammaC,
                                                                          invGammaP,
@@ -504,10 +488,8 @@ sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefi
                                                       tcParams,
                                                       rcDeviceMipmapAcc,
                                                       tcDeviceMipmapAcc,
-                                                      rcLevelDim_x,
-                                                      rcLevelDim_y,
-                                                      tcLevelDim_x,
-                                                      tcLevelDim_y,
+                                                      rcLevelDim,
+                                                      tcLevelDim,
                                                       rcMipmapLevel,
                                                       wsh,
                                                       invGammaC,
@@ -582,7 +564,7 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                                      SyclDeviceMemoryPitched<TSimAcc, 1>& inout_volAxisAcc_dmp,
                                      const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
                                      const DeviceMipmapImage& rcDeviceMipmapImage,
-                                     const SyclSize<2>& rcLevelDim,
+                                     const SyclSize<2>& rcLevelDim_h,
                                      const float rcMipmapLevel,
                                      const SyclSize<3>& axisT_S,
                                      const SgmParams& sgmParams,
@@ -610,6 +592,10 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
     const float P1 = sgmParams.p1;
     const float _P2 = sgmParams.p2Weighting;
     const float step = sgmParams.stepXY;
+
+    // get mipmap images level and dimensions
+    const sycl::uint2 rcLevelDim = sycl::uint2(rcLevelDim_h[0], rcLevelDim_h[1]);
+    const sycl::float2 rcInvLevelDim = 1.f / rcLevelDim.convert<float>();
 
     // setup ranges
     const sycl::range<2> VolXZ(volDimX, volDimZ);
@@ -714,8 +700,8 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                     const int imX1 = imX0 - ySign * step * (axisT.y() == 0); // M1
                     const int imY1 = imY0 - ySign * step * (axisT.y() == 1);
 
-                    const sycl::float4 gcr0 = rcMipmapImage_acc.trilin(sycl::float2(float(imX0), float(imY0)), rcMipmapLevel).convert<float>();
-                    const sycl::float4 gcr1 = rcMipmapImage_acc.trilin(sycl::float2(float(imX1), float(imY1)), rcMipmapLevel).convert<float>();
+                    const sycl::float4 gcr0 = rcMipmapImage_acc.trilinear(sycl::float2(float(imX0), float(imY0))*rcInvLevelDim, rcMipmapLevel).convert<float>();
+                    const sycl::float4 gcr1 = rcMipmapImage_acc.trilinear(sycl::float2(float(imX1), float(imY1))*rcInvLevelDim, rcMipmapLevel).convert<float>();
                     const float deltaC = sycl::distance(sycl::float3(gcr0.x(), gcr0.y(), gcr0.z()),
                                                         sycl::float3(gcr1.x(), gcr1.y(), gcr1.z()));
 

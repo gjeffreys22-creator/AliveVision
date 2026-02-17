@@ -92,10 +92,11 @@ void DeviceCache::addMipmapImage(int camId,
 
     // allocate the full size device-sided image buffer
     SyclSize<2> imgSize(img->width(), img->height());
-    SyclHostMemoryHeap<sycl::float4, 2> img_hmh(imgSize, queue);
+    SyclDeviceMemoryPitched<sycl::float4, 2> img_dmp(imgSize, allocSuccess, queue);
+    if(not allocSuccess) return;
 
     // copy image from imageCache to SYCL device-side image buffer
-    copy(img_hmh, *img, sycl::event()).wait();
+    copy(img_dmp, *img, sycl::event()).wait();
 
     ALICEVISION_LOG_TRACE(deviceName << ": Building mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 
@@ -104,7 +105,7 @@ void DeviceCache::addMipmapImage(int camId,
         std::forward_as_tuple(camId),
         std::forward_as_tuple(
             std::piecewise_construct,
-            std::forward_as_tuple(img_hmh, minDownscale, maxDownscale, allocSuccess, queue),
+            std::forward_as_tuple(img_dmp, minDownscale, maxDownscale, allocSuccess, queue),
             std::forward_as_tuple(1)));
 
     if (not allocSuccess)

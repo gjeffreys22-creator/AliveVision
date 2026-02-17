@@ -581,7 +581,7 @@ public:
      * @param[in] coords coordinates to sample at
      * @return sampled texel
      */
-    inline Type sample_lin(const sycl::vec<float, 2>& coords) const
+    inline Type linear(const sycl::vec<float, 2>& coords) const
     {
         const sycl::vec<float, 2> bl_c = sycl::floor(coords); // Bottom left
         const sycl::vec<float, 2> tr_c = sycl::ceil(coords);  // Top right
@@ -725,9 +725,9 @@ inline sycl::event SyclHostMemoryHeap<Type, Dim>::copyFrom(const SyclDeviceMemor
  *********************************************************************************/
 
 template<class Type, unsigned Dim>
-inline sycl::event copy(SyclHostMemoryHeap<Type, Dim>& dst, const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event copy(SyclHostMemoryHeap<Type, Dim>& dst, const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite)
 {
-    return dst.copyFrom(src, queue, prerequisite);
+    return dst.copyFrom(src, prerequisite);
 }
 
 template<class Type, unsigned Dim>
@@ -742,7 +742,7 @@ inline sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclDevi
     return _dst.copyFrom(_src, queue, prerequisite);
 }
 
-inline sycl::event copy(SyclHostMemoryHeap<sycl::float4, 2>& dst,
+inline sycl::event copy(SyclDeviceMemoryPitched<sycl::float4, 2>& dst,
                         const image::Image<image::RGBAfColor>& img,
                         sycl::event prerequisite)
 {
@@ -753,7 +753,7 @@ inline sycl::event copy(SyclHostMemoryHeap<sycl::float4, 2>& dst,
     static_assert(sizeof(sycl::float4) == sizeof(image::RGBAfColor));
     assert(img.width() == dst.getUnitsInDim(0));
     assert(img.height() == dst.getUnitsInDim(1));
-    return dst.getQueue().memcpy((unsigned char*)img.data(), dst.getBytePtr(), dst.getUnitsTotal()*sizeof(sycl::float4), prerequisite);
+    return dst.getQueue().memcpy(dst.getBytePtr(), (unsigned char*)img.data(), dst.getUnitsTotal()*sizeof(sycl::float4), prerequisite);
 }
 
 template<typename T>
@@ -785,7 +785,7 @@ inline void copy(SyclHostMemoryHeap<sycl::vec<T, 3>, 2>& dst,
 }
 
 inline sycl::event copy(image::Image<image::RGBAfColor>& img,
-                        SyclHostMemoryHeap<sycl::float4, 2>& src,
+                        SyclDeviceMemoryPitched<sycl::float4, 2>& src,
                         sycl::event prerequisite)
 {
     static_assert(sizeof(sycl::float4) == sizeof(image::RGBAfColor));

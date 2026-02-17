@@ -4,6 +4,13 @@
 // v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// this used to be a lookup table based on std::expf, but constexpr sycl::exp allows for cleaner code and faster execution
+
+constexpr float delta = 1.0f;
+inline static constexpr float gauss(int x) {
+    return sycl::exp(-(x * x) / (2 * delta * delta));
+}
+
 //template<int TRadius>
 static constexpr int TRadius = 2;
 sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
@@ -30,9 +37,10 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
             float sumFactor = 0.0f;
             const sycl::uint2 coords = sycl::uint2(idx[0], idx[1]);
 
+#pragma unroll
             for(int i = -TRadius; i <= TRadius; i++)
             {
-
+#pragma unroll
                 for(int j = -TRadius; j <= TRadius; j++)
                 {
                     // Local offset
@@ -46,7 +54,7 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
                         ); // clamp to avoid out-of-bounds
 
                     // domain factor
-                    const float factor = getGauss(1, i + TRadius) * getGauss(1, j + TRadius);
+                    const float factor = gauss(i) * gauss(j);
 
                     // current pixel color
                     const sycl::float4 color = mipmapAcc(uv, level-1).convert<float>();
@@ -65,16 +73,13 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
     });
 }
 
-sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>& in_img_hmh,
+sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl::float4, 2>& in_img_dmp,
                                       DeviceMipmapImage& mipmapImage,
                                       uint downscale,
                                       sycl::queue& queue, sycl::event prerequisite)
 {
-    if (downscale>=MAX_CONSTANT_GAUSS_SCALES) ALICEVISION_THROW_ERROR("Do not have constants for initial downscale for mipmap image (likely because it is too high). Lower the downscale factor or recompile AliceVision with a higher value of MAX_CONSTANT_GAUSS_SCALES (current value: " << stringifyMacro(MAX_CONSTANT_GAUSS_SCALES) << ")");
-
     // consts we can calculate outside of the kernel
     const int level = mipmapImage.getLevelInt(downscale);
-    //const float s = float(downscale)*0.5f;
     const SyclSize<2> size_h = mipmapImage.getDimensions(downscale);
     const sycl::uint2 size = sycl::uint2(size_h.x(), size_h.y());
 
@@ -82,9 +87,7 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
 
     // Accessors/host mapped image properties
     const MipmapImageAccess mipmapAcc{mipmapImage};
-    const sycl::float4* in_img_buf = in_img_hmh.getBuffer();
-    const SyclSize<2> in_img_size_h = in_img_hmh.getSize();
-    const sycl::uint2 in_img_size = sycl::uint2(in_img_size_h.x(), in_img_size_h.y());
+    const SyclDevicePitchedAccess in_img_acc{in_img_dmp};
 
     // Kernel submission
     return queue.submit([&](sycl::handler& h) {
@@ -103,11 +106,9 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
                 {
                     for(int j = -downscale; j <= downscale; j++)
                     {
-                        const sycl::float4 sampPix = *(in_img_buf + getAddress<2>(in_img_size,
-                                                                                  ((coords * downscale).convert<int>() +
-                                                                                   sycl::int2(j, i)).convert<uint>()));
-                        const float factor = getGauss(downscale - 1, i + downscale) *
-                            getGauss(downscale - 1, j + downscale); // domain factor
+                        const sycl::float4 sampPix = in_img_acc(((coords * downscale).convert<int>() + sycl::int2(j, i)).convert<uint>());
+
+                        const float factor = gauss(i) * gauss(j); // domain factor
 
                         inPix += sampPix * factor;
                         sumFactor += factor;
@@ -117,8 +118,9 @@ sycl::event sycl_mipmapFirstLevelCopy(const SyclHostMemoryHeap<sycl::float4, 2>&
             }
             else
             {
-                inPix = *(in_img_buf + getAddress<2>(in_img_size, coords));
+                inPix = in_img_acc(coords);
             }
+
             // compute output CIELAB
             // RGB(0, 1) to XYZ(0, 1) to CIELAB(0, 255)
             const sycl::float3 flab = xyz2lab(rgb2xyz(sycl::float3(inPix.r(), inPix.g(), inPix.b())));

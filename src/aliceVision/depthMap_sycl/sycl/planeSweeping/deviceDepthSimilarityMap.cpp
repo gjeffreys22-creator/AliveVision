@@ -467,8 +467,11 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
                                                     const ROI& roi,
                                                     sycl::queue& queue, sycl::event prerequisite)
 {
-    // get R mipmap image level
+    // get R mipmap image level/size
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
+    const SyclSize<2> levelSize_h = rcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const sycl::uint2 levelSize = sycl::uint2(levelSize_h[0], levelSize_h[1]);
+    const sycl::float2 invLevelSize = 1.f / levelSize.convert<float>();
 
     // initialize depth/sim map optimized with SGM depth/pixSize map
     prerequisite = out_optimizeDepthSimMap_dmp.copyFrom(in_sgmDepthPixSizeMap_dmp, prerequisite);
@@ -497,10 +500,10 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
             const sycl::uint2 iCoords = (roiBegin + rCoords) * stepXY;
 
             // compute gradient size of L
-            const float xM1 = rcMipmap_acc.trilin((iCoords.convert<int>() + sycl::int2(-1, 0)).convert<float>(), rcMipmapLevel).x();
-            const float xP1 = rcMipmap_acc.trilin((iCoords.convert<int>() + sycl::int2(1, 0)).convert<float>(), rcMipmapLevel).x();
-            const float yM1 = rcMipmap_acc.trilin((iCoords.convert<int>() + sycl::int2(0, -1)).convert<float>(), rcMipmapLevel).x();
-            const float yP1 = rcMipmap_acc.trilin((iCoords.convert<int>() + sycl::int2(0, 1)).convert<float>(), rcMipmapLevel).x();
+            const float xM1 = rcMipmap_acc.trilinear((iCoords.convert<int>() + sycl::int2(-1, 0)).convert<float>()*invLevelSize, rcMipmapLevel).x();
+            const float xP1 = rcMipmap_acc.trilinear((iCoords.convert<int>() + sycl::int2(1, 0)).convert<float>()*invLevelSize, rcMipmapLevel).x();
+            const float yM1 = rcMipmap_acc.trilinear((iCoords.convert<int>() + sycl::int2(0, -1)).convert<float>()*invLevelSize, rcMipmapLevel).x();
+            const float yP1 = rcMipmap_acc.trilinear((iCoords.convert<int>() + sycl::int2(0, 1)).convert<float>()*invLevelSize, rcMipmapLevel).x();
 
 
             const sycl::float2 g = sycl::float2(xM1 - xP1, yM1 - yP1); // TODO: not divided by 2?

@@ -10,7 +10,6 @@
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
 
 // required for imageProcessing/deviceMipmapBuilder.hpp, see below
-#include <aliceVision/depthMap_sycl/sycl/imageProcessing/deviceGaussianFilter.hpp>
 #include <aliceVision/depthMap_sycl/sycl/color.hpp>
 #include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
 
@@ -45,29 +44,37 @@ SyclSize<2> DeviceMipmapImage::getDimensions(unsigned int downscale) const
 }
 
 // include functions for device code, which depend on getLevelInt and getDimensions
-#include <aliceVision/depthMap_sycl/sycl/imageProcessing/deviceMipmapBuilder.hpp>
+#include <aliceVision/depthMap_sycl/sycl/deviceMipmapBuilder.hpp>
 
-DeviceMipmapImage::DeviceMipmapImage(const SyclHostMemoryHeap<sycl::float4, 2>& in_img_hmh, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue) :
+DeviceMipmapImage::DeviceMipmapImage(const SyclDeviceMemoryPitched<sycl::float4, 2>& in_img_dmp, int minDownscale, int maxDownscale, bool& allocSuccess, sycl::queue& queue) :
     mipmapImage(
                 [&]{
-                    SyclSize<2> size{};
-                    size[0] = divideRoundUp(in_img_hmh.getSize().x(), size_t(minDownscale));
-                    size[1] = divideRoundUp(in_img_hmh.getSize().y()*3, size_t(minDownscale*2));
-                    return size;
+                    size_t size = 0;
+                    const SyclSize<2> in_size = in_img_dmp.getSize();
+
+                    for(size_t d = minDownscale; d <= maxDownscale; d *= 2)
+                    {
+                        size_t x = divideRoundUp(in_size[0], d);
+                        size_t y = divideRoundUp(in_size[1], d);
+                        size += x * y;
+                    }
+
+                    return SyclSize<1>(size);
                 }(),
                 allocSuccess,
                 queue),
     _minDownscale(minDownscale),
     _maxDownscale(maxDownscale),
-    _width(in_img_hmh.getSize().x()),
-    _height(in_img_hmh.getSize().y()),
+    _width(in_img_dmp.getSize().x()),
+    _height(in_img_dmp.getSize().y()),
     _levels(std::log2(maxDownscale / minDownscale) + 1)
 {
+    if (_levels > ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS) ALICEVISION_LOG_DEBUG("WARNING: more than " << ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS << " levels (" << _levels << ") requested. This number is larger than the value of ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS this build of AliceVision was compiled with. Performance of mipmap images will be significantly degraded");
     if (not allocSuccess) return;
     sycl::event sync{};
 
     // initial host to device copy, with color conversion into CIELAB and possible downscale
-    sync = sycl_mipmapFirstLevelCopy(in_img_hmh, *this, _minDownscale, queue, sync);
+    sync = sycl_mipmapFirstLevelCopy(in_img_dmp, *this, _minDownscale, queue, sync);
 
     for (int d = minDownscale*2; d <= maxDownscale; d *= 2)
     {
