@@ -35,9 +35,9 @@ void copyFloat2Map(image::Image<float>& out_mapX,
     out_mapY.resize(width, height);
 
     // copy image from host memory to output images
-    for (int x = 0; x < width; ++x)
+    for (int y = 0; y < height; ++y)
     {
-        for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
         {
             const sycl::float2 value = in_map_hmh(size_t(x), size_t(y));
             out_mapX(y, x) = value.x();
@@ -129,7 +129,7 @@ void writeFloat3Map(int rc,
     // copy map from host memory to an Image
     image::Image<image::RGBfColor> map(width, height, true, {0.f, 0.f, 0.f});
 
-    copy(map, map_hmh);
+    map_hmh.copyTo(map);
 
     // write map from the image buffer
     mvsUtils::writeMap(rc, mp, fileType, tileParams, roi, map, scale, step, (name.empty()) ? "" : "_" + name);
@@ -146,7 +146,7 @@ void writeDeviceImage(const SyclDeviceMemoryPitched<SyclRGB, 2>& in_img_dmp, syc
     // copy image from host memory to an Image
     image::Image<image::RGBfColor> img(imgSize.x(), imgSize.y(), true, {0.f, 0.f, 0.f});
 
-    copy(img, img_hmh);
+    img_hmh.copyTo(img);
 
     // write the image buffer
     image::writeImage(

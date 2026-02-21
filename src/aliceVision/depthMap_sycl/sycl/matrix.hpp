@@ -37,7 +37,7 @@ inline sycl::float3 M3x4mulV3(const sycl::marray<float, 12>& M3x4, const sycl::f
 inline sycl::float2 V2M3x3mulV2(sycl::marray<float, 9>& M3x3, sycl::float2& V)
 {
     const float d = M3x3[2] * V.x() + M3x3[5] * V.y() + M3x3[8];
-    return sycl::float2((M3x3[0] * V.x() + M3x3[3] * V.y() + M3x3[6]) / d, (M3x3[1] * V.x() + M3x3[4] * V.y() + M3x3[7]) / d);
+    return sycl::float2(M3x3[0] * V.x() + M3x3[3] * V.y() + M3x3[6], M3x3[1] * V.x() + M3x3[4] * V.y() + M3x3[7])/d;
 }
 
 
@@ -47,12 +47,12 @@ inline sycl::float2 project3DPoint(const sycl::marray<float, 12>& M3x4, const sy
     // const sycl::float3& p = M3x4mulV3(M3x4, V);
     // return make_float2(p.x / p.z, p.y / p.z);
 
-    sycl::float3 p = M3x4mulV3(M3x4, V);
+    const sycl::float3 p = M3x4mulV3(M3x4, V);
     const float pzInv = sycl::half_precision::recip(p.z()); // half_precision evaluates with approx. 10 bits
-    return sycl::float2(p.x() * pzInv, p.y() * pzInv);
+    return sycl::float2(p.x(), p.y())*pzInv;
 }
 
-inline void M3x3mulM3x3(sycl::marray<float, 9>& O3x3, const sycl::marray<float, 9>& A3x3, const sycl::marray<float, 9>& B3x3)
+static constexpr void M3x3mulM3x3(sycl::marray<float, 9>& O3x3, const sycl::marray<float, 9>& A3x3, const sycl::marray<float, 9>& B3x3)
 {
     O3x3[0] = A3x3[0] * B3x3[0] + A3x3[3] * B3x3[1] + A3x3[6] * B3x3[2];
     O3x3[3] = A3x3[0] * B3x3[3] + A3x3[3] * B3x3[4] + A3x3[6] * B3x3[5];
@@ -67,7 +67,7 @@ inline void M3x3mulM3x3(sycl::marray<float, 9>& O3x3, const sycl::marray<float, 
     O3x3[8] = A3x3[2] * B3x3[6] + A3x3[5] * B3x3[7] + A3x3[8] * B3x3[8];
 }
 
-inline void M3x3transpose(sycl::marray<float, 9>& O3x3, const sycl::marray<float, 9>& A3x3)
+static constexpr void M3x3transpose(sycl::marray<float, 9>& O3x3, const sycl::marray<float, 9>& A3x3)
 {
     O3x3[0] = A3x3[0];
     O3x3[1] = A3x3[3];
@@ -80,7 +80,7 @@ inline void M3x3transpose(sycl::marray<float, 9>& O3x3, const sycl::marray<float
     O3x3[8] = A3x3[8];
 }
 
-inline void outerMultiply(sycl::marray<float, 9>& O3x3, const sycl::float3& a, const sycl::float3& b)
+static constexpr void outerMultiply(sycl::marray<float, 9>& O3x3, const sycl::float3& a, const sycl::float3& b)
 {
     O3x3[0] = a.x() * b.x();
     O3x3[3] = a.x() * b.y();
@@ -120,17 +120,17 @@ inline float pointLineDistance3D(const sycl::float3& point, const sycl::float3& 
 // v1,v2 dot not have to be normalized
 inline float angleBetwV1andV2(const sycl::float3& iV1, const sycl::float3& iV2)
 {
-    sycl::float3 V1 = sycl::normalize(iV1);
+    const sycl::float3 V1 = sycl::normalize(iV1);
 
-    sycl::float3 V2 = sycl::normalize(iV2);
+    const sycl::float3 V2 = sycl::normalize(iV2);
 
     return sycl::fabs(sycl::acos(sycl::dot(V1,V2)) / (std::numbers::pi / 180.0f));
 }
 
 inline float angleBetwABandAC(const sycl::float3& A, const sycl::float3& B, const sycl::float3& C)
 {
-    sycl::float3 V1 = sycl::normalize(B - A);
-    sycl::float3 V2 = sycl::normalize(C - A);
+    const sycl::float3 V1 = sycl::normalize(B - A);
+    const sycl::float3 V2 = sycl::normalize(C - A);
 
     const double x = double(sycl::dot(V1,V2));
     double a = sycl::acos(x);
@@ -160,12 +160,12 @@ inline sycl::float3 lineLineIntersect(float& k,
                                       const sycl::float3& p3,
                                       const sycl::float3& p4)
 {
-    float d1343, d4321, d1321, d4343, d2121, denom, numer, fract;
-    sycl::float3 p13, p43, p21, pa, pb, S;
-    sycl::float2 muab;
+    // float d1343, d4321, d1321, d4343, d2121, denom, numer, fract;
+    //sycl::float3 p13, p43, p21, pa, pb, S;
+    // sycl::float2 muab;
 
-    p13 = p1 - p3;
-    p43 = p4 - p3;
+    const sycl::float3 p13 = p1 - p3;
+    const sycl::float3 p43 = p4 - p3;
 
     /*
     if ((abs(p43[0])  < eps) & ...
@@ -175,7 +175,7 @@ inline sycl::float3 lineLineIntersect(float& k,
     end
     */
 
-    p21 = p2 - p1;
+    const sycl::float3 p21 = p2 - p1;
 
     /*
     if ((abs(p21[0])  < eps) & ...
@@ -185,13 +185,13 @@ inline sycl::float3 lineLineIntersect(float& k,
     end
     */
 
-    d1343 = sycl::dot(p13, p43);
-    d4321 = sycl::dot(p43, p21);
-    d1321 = sycl::dot(p13, p21);
-    d4343 = sycl::dot(p43, p43); // Equivalent to length squared, but SYCL doesn't have a dedicated function
-    d2121 = sycl::dot(p21, p21);
+    const float d1343 = sycl::dot(p13, p43);
+    const float d4321 = sycl::dot(p43, p21);
+    const float d1321 = sycl::dot(p13, p21);
+    const float d4343 = sycl::dot(p43, p43); // Equivalent to length squared, but SYCL doesn't have a dedicated function
+    const float d2121 = sycl::dot(p21, p21);
 
-    denom = d2121 * d4343 - d4321 * d4321;
+    const float denom = d2121 * d4343 - d4321 * d4321;
 
     /*
     if (abs(denom) < eps)
@@ -199,18 +199,19 @@ inline sycl::float3 lineLineIntersect(float& k,
     end
      */
 
-    numer = d1343 * d4321 - d1321 * d4343;
-    fract = numer / denom;
+    const float numer = d1343 * d4321 - d1321 * d4343;
+    const float fract = numer / denom;
 
-    muab = sycl::float2(fract, (d1343 + d4321 * fract) / d4343);
+    //const sycl::float2 muab = sycl::float2(fract, (d1343 + d4321 * fract) / d4343);
+    const float mub = (d1343 + d4321 * fract) / d4343;
 
-    pa = p1 + p21 * muab.x();
-    pb = p3 + p43 * muab.y();
+    const sycl::float3 pa = p1 + p21 * fract; //muab.x
+    const sycl::float3 pb = p3 + p43 * mub; //muab.y
 
-    S = (pa + pb) / 2.0;
+    const sycl::float3 S = (pa + pb) / 2.0;
 
-    k = muab.x();
-    l = muab.y();
+    k = fract;
+    l = mub;
 
     lli1 = pa;
     lli2 = pb;
@@ -223,7 +224,7 @@ inline sycl::float3 lineLineIntersect(float& k,
  * @note f(x) = min + (max-min) * \frac{1}{1 + e^{10 * (x - mid) / width}}
  * @see https://www.desmos.com/calculator/1qvampwbyx
  */
-inline float sigmoid(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
+static constexpr float sigmoid(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
 {
     return zeroVal + (endVal - zeroVal) * (1.0f / (1.0f + sycl::exp(10.0f * ((xval - sigMid) / sigwidth))));
 }
@@ -232,7 +233,7 @@ inline float sigmoid(float zeroVal, float endVal, float sigwidth, float sigMid, 
  * @brief Sigmoid function filtering
  * @note f(x) = min + (max-min) * \frac{1}{1 + e^{10 * (mid - x) / width}}
  */
-inline float sigmoid2(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
+static constexpr float sigmoid2(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
 {
     return sigmoid(zeroVal, endVal, sigwidth, xval, sigMid);
 }
@@ -241,10 +242,13 @@ inline float sigmoid2(float zeroVal, float endVal, float sigwidth, float sigMid,
  * @brief fminf with more than two values
  */
 template<typename T>
-inline T multi_fmin(T a, T b) { return sycl::fmin(a, b); }
+static constexpr T multi_fmin(T a, T b) { return sycl::fmin(a, b); }
+
+template<typename T>
+static constexpr T multi_fmin(T a, T b, T c, T d) { return sycl::fmin(sycl::fmin(a, b), sycl::fmin(c, d)); }
 
 template<typename T, typename... Rest>
-inline T multi_fmin(T a, T b, Rest... rest) { return multi_fmin(sycl::fmin(a, b), rest...); }
+static constexpr T multi_fmin(T a, T b, Rest... rest) { return multi_fmin(sycl::fmin(a, b), rest...); }
 
 } // namespace depthMap
 } // namespace aliceVision

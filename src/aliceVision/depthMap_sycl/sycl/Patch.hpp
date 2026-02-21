@@ -55,39 +55,32 @@ inline void rotPointAroundVect(sycl::float3& out, const sycl::float3& X, const s
 
     u = sycl::sqrt(x * x + y * y + z * z);
 
-    out = sycl::float3(x, y, z);
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
     out *= sizeX/u;
 }
 
-inline void rotatePatch(Patch& ptch, const int& rx, const int& ry)
+inline static constexpr void rotatePatch(Patch& ptch, const int& rx, const int& ry)
 {
-    sycl::float3 n, y, x;
-
     // rotate patch around x axis by angle rx
-    rotPointAroundVect(n, ptch.n, ptch.x, rx);
-    rotPointAroundVect(y, ptch.y, ptch.x, rx);
-    ptch.n = n;
-    ptch.y = y;
+    rotPointAroundVect(ptch.n, ptch.n, ptch.x, rx);
+    rotPointAroundVect(ptch.y, ptch.y, ptch.x, rx);
 
     // rotate new patch around y axis by angle ry
-    rotPointAroundVect(n, ptch.n, ptch.y, ry);
-    rotPointAroundVect(x, ptch.x, ptch.y, ry);
-    ptch.n = n;
-    ptch.x = x;
+    rotPointAroundVect(ptch.n, ptch.n, ptch.y, ry);
+    rotPointAroundVect(ptch.x, ptch.x, ptch.y, ry);
 }
 
 inline void movePatch(Patch& ptch, const int& pt)
 {
     // sycl::float3 v = ptch.p-rC;
     // normalize(v);
-    sycl::float3 v = ptch.n;
-
-    float d = ptch.d * (float)pt;
-    sycl::float3 p = ptch.p + v * d;
-    ptch.p = p;
+    const float d = ptch.d * static_cast<float>(pt);
+    ptch.p += ptch.n * d;
 }
 
-inline void computeRotCS(sycl::float3& xax, sycl::float3& yax, const sycl::float3& n)
+inline static constexpr void computeRotCS(sycl::float3& xax, sycl::float3& yax, const sycl::float3& n)
 {
     xax.x() = -n.y() + n.z(); // get any cross product
     xax.y() = +n.x() + n.z();
@@ -107,9 +100,9 @@ inline void computeRotCSEpip(Patch& ptch,
                              const CameraParams& tcDeviceCamParams)
 {
     // Vector from the reference camera to the 3d point
-    sycl::float3 v1 = sycl::normalize(rcDeviceCamParams.C - ptch.p);
+    const sycl::float3 v1 = sycl::normalize(rcDeviceCamParams.C - ptch.p);
     // Vector from the target camera to the 3d point
-    sycl::float3 v2 = sycl::normalize(tcDeviceCamParams.C - ptch.p);
+    const sycl::float3 v2 = sycl::normalize(tcDeviceCamParams.C - ptch.p);
 
     // y has to be orthogonal to the epipolar plane
     // n has to be on the epipolar plane
@@ -117,10 +110,10 @@ inline void computeRotCSEpip(Patch& ptch,
 
     ptch.y = sycl::normalize(sycl::cross(v1, v2)); // TODO: v1 & v2 are already normalized
 
-    ptch.n = sycl::normalize((v1 + v2) / 2.0f); // IMPORTANT !! // TODO: v1 & v2 are already normalized
+    ptch.n = sycl::normalize(v1 + v2); // ((v1 + v2) / 2.0f); // IMPORTANT !! // TODO: v1 & v2 are already normalized
     // ptch.n = sg_s_r.ZVect; //IMPORTANT !! // Porting note: apparently not? was already commented out
 
-    ptch.x = sycl::normalize(sycl::cross(ptch.y, ptch.n));
+    ptch.x = /*sycl::normalize(*/sycl::cross(ptch.y, ptch.n); // y and n have to be orthogonal and normalized, so their cross product is already normalized
 }
 
 inline float computePixSize(const CameraParams& deviceCamParams, const sycl::float3& p)
@@ -139,19 +132,19 @@ inline void getPixelFor3DPoint(sycl::float2& out, const CameraParams& deviceCamP
     if(p.z() <= 0.0f)
         out = sycl::float2(-1.0f, -1.0f);
     else
-        out = sycl::float2(p.x() / p.z(), p.y() / p.z());
+        out = sycl::float2(p.x(), p.y()) / p.z();
 }
 
 inline sycl::float3 get3DPointForPixelAndFrontoParellePlaneRC(const CameraParams& deviceCamParams, const sycl::float2& pix, float fpPlaneDepth)
 {
     const sycl::float3 planep = deviceCamParams.C + deviceCamParams.ZVect * fpPlaneDepth;
-    sycl::float3 v = sycl::normalize(M3x3mulV2(deviceCamParams.iP, pix));
+    const sycl::float3 v = sycl::normalize(M3x3mulV2(deviceCamParams.iP, pix));
     return linePlaneIntersect(deviceCamParams.C, v, planep, deviceCamParams.ZVect);
 }
 
 inline sycl::float3 get3DPointForPixelAndDepthFromRC(const CameraParams& deviceCamParams, const sycl::float2& pix, float depth)
 {
-    sycl::float3 rpv = sycl::normalize(M3x3mulV2(deviceCamParams.iP, pix));
+    const sycl::float3 rpv = sycl::normalize(M3x3mulV2(deviceCamParams.iP, pix));
     return deviceCamParams.C + rpv * depth;
 }
 
@@ -160,16 +153,20 @@ inline sycl::float3 triangulateMatchRef(const CameraParams& rcDeviceCamParams,
                                         const sycl::float2& refpix,
                                         const sycl::float2& tarpix)
 {
-    sycl::float3 refvect = sycl::normalize(M3x3mulV2(rcDeviceCamParams.iP, refpix));
+    const sycl::float3 refvect = sycl::normalize(M3x3mulV2(rcDeviceCamParams.iP, refpix));
     const sycl::float3 refpoint = refvect + rcDeviceCamParams.C;
 
-    sycl::float3 tarvect = sycl::normalize(M3x3mulV2(tcDeviceCamParams.iP, tarpix));
+    const sycl::float3 tarvect = sycl::normalize(M3x3mulV2(tcDeviceCamParams.iP, tarpix));
     const sycl::float3 tarpoint = tarvect + tcDeviceCamParams.C;
 
-    float k, l;
+    float k;
+
+    {
+    float l;
     sycl::float3 lli1, lli2;
 
     lineLineIntersect(k, l, lli1, lli2, rcDeviceCamParams.C, refpoint, tcDeviceCamParams.C, tarpoint);
+    }
 
     return rcDeviceCamParams.C + refvect * k;
 }
@@ -199,21 +196,19 @@ inline float refineDepthSubPixel(const sycl::float3& depths, const sycl::float3&
     // d is the discrete depth with the minimal cost, dA ? d A 1, and dB ? d B 1. The cost function is approximated as
     // f?x? ? ax2 B bx B c.
 
-    float simM1 = sims.x();
-    float sim = sims.y();
-    float simP1 = sims.z();
-    simM1 = (simM1 + 1.0f) / 2.0f;
-    sim = (sim + 1.0f) / 2.0f;
-    simP1 = (simP1 + 1.0f) / 2.0f;
+    const sycl::float3 sims_mod = (sims + 1.f) / 2.0f;
+    const float simM1 = sims_mod.x();
+    const float sim = sims_mod.y();
+    const float simP1 = sims_mod.z();
 
     // sim is supposed to be the best one (so the smallest one)
     if((simM1 < sim) || (simP1 < sim))
         return depths.y(); // return the input
 
-    float dispStep = -((simP1 - simM1) / (2.0f * (simP1 + simM1 - 2.0f * sim)));
+    const float dispStep = -((simP1 - simM1) / (2.0f * (simP1 + simM1 - 2.0f * sim)));
 
-    float floatDepthM1 = depths.x();
-    float floatDepthP1 = depths.z();
+    const float floatDepthM1 = depths.x();
+    const float floatDepthP1 = depths.z();
 
     //-1 : floatDepthM1
     // 0 : floatDepth
@@ -224,10 +219,10 @@ inline float refineDepthSubPixel(const sycl::float3& depths, const sycl::float3&
     // floatDepthP1= a+b
     // a = b - floatDepthM1
     // floatDepthP1=2*b-floatDepthM1
-    float b = (floatDepthP1 + floatDepthM1) / 2.0f;
-    float a = b - floatDepthM1;
+    const float b = (floatDepthP1 + floatDepthM1) / 2.0f;
+    const float a = b - floatDepthM1;
 
-    float interpDepth = a * dispStep + b;
+    const float interpDepth = a * dispStep + b;
 
     // Ensure that the interpolated value is isfinite  (i.e. neither infinite nor NaN)
     if(!sycl::isfinite(interpDepth) || interpDepth <= 0.0f)
@@ -296,7 +291,7 @@ inline void computeRcTcMipmapLevels(float& out_rcMipmapLevel,
 
 inline int angleBetwUnitV1andUnitV2(const sycl::float3& V1, const sycl::float3& V2)
 {
-    return (int)sycl::fabs(sycl::acos(sycl::dot(V1, V2)) / (std::numbers::pi / 180.0f));
+    return static_cast<int>(sycl::round(sycl::fabs(sycl::acos(sycl::dot(V1, V2)) / (std::numbers::pi / 180.0f))));
 }
 
 /*
@@ -353,8 +348,8 @@ inline void computeHomography(sycl::marray<float, 9>& out_H,
                               const sycl::float3& in_n)
 {
     // hartley zisserman second edition p.327 (13.2)
-    const sycl::float3 _tl = sycl::float3(0.0, 0.0, 0.0) - M3x3mulV3(rcDeviceCamParams.R, rcDeviceCamParams.C);
-    const sycl::float3 _tr = sycl::float3(0.0, 0.0, 0.0) - M3x3mulV3(tcDeviceCamParams.R, tcDeviceCamParams.C);
+    const sycl::float3 _tl = -M3x3mulV3(rcDeviceCamParams.R, rcDeviceCamParams.C);
+    const sycl::float3 _tr = -M3x3mulV3(tcDeviceCamParams.R, tcDeviceCamParams.C);
 
     const sycl::float3 p = M3x3mulV3(rcDeviceCamParams.R, (in_p - rcDeviceCamParams.C));
     const sycl::float3 n = sycl::normalize(M3x3mulV3(rcDeviceCamParams.R, in_n));

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
+#include <aliceVision/depthMap_sycl/sycl/matrix.hpp>
 
 // for the R camera, image alpha should be at least 0.9f (computation area)
 #define ALICEVISION_DEPTHMAP_RC_MIN_ALPHA (255.f * 0.9f) // texture range (0, 255)
@@ -26,7 +27,7 @@ namespace depthMap {
  * @param[in] c the sycl::float3 sRGB
  * @return sycl::float3 linear RGB
  */
-inline sycl::float3 srgb2rgb(const sycl::float3 c)
+inline sycl::float3 srgb2rgb(const sycl::float3& c)
 {
     return sycl::float3(c.x() <= 0.04045f ? c.x() / 12.92f : sycl::half_precision::powr((c.x() + 0.055f) / 1.055f, 2.4f),
                         c.y() <= 0.04045f ? c.y() / 12.92f : sycl::half_precision::powr((c.y() + 0.055f) / 1.055f, 2.4f),
@@ -38,7 +39,7 @@ inline sycl::float3 srgb2rgb(const sycl::float3 c)
  * @param[in] c the sycl::float3 Linear RGB
  * @return sycl::float3 XYZ
  */
-inline sycl::float3 rgb2xyz(const sycl::float3 c)
+inline sycl::float3 rgb2xyz(const sycl::float3& c)
 {
     return sycl::float3(0.4124564f * c.x() + 0.3575761f * c.y() + 0.1804375f * c.z(),
                         0.2126729f * c.x() + 0.7151522f * c.y() + 0.0721750f * c.z(),
@@ -52,7 +53,7 @@ inline sycl::float3 rgb2xyz(const sycl::float3 c)
  */
 inline sycl::float3 rgb2hsl(const sycl::float3& c)
 {
-    const float cmin = sycl::fmin(c.x(), sycl::fmin(c.y(), c.z()));
+    const float cmin = multi_fmin(c.x(), c.y(), c.z());
     const float cmax = sycl::fmax(c.x(), sycl::fmax(c.y(), c.z()));
 
     float h = 0.0f;
@@ -97,7 +98,7 @@ inline sycl::float3 rgb2hsl(const sycl::float3& c)
  * @param[in] c the sycl::float3 XYZ
  * @return sycl::float3 CIELAB
  */
-inline sycl::float3 xyz2lab(const sycl::float3 c)
+inline sycl::float3 xyz2lab(const sycl::float3& c)
 {
     // assuming whitepoint D65, XYZ=(0.95047, 1.00000, 1.08883)
     sycl::float3 r = sycl::float3(c.x() / 0.95047f, c.y(), c.z() / 1.08883f);
@@ -110,7 +111,7 @@ inline sycl::float3 xyz2lab(const sycl::float3 c)
 
     // convert values to fit into 0..255 (could be out-of-range)
     // TODO FACA: use float textures, the values are out-of-range for a and b.
-    out = out * 2.55f;
+    out *= 2.55f;
     return out;
 }
 
@@ -119,9 +120,10 @@ inline sycl::float3 xyz2lab(const sycl::float3 c)
  * @param[in] c the uchar4 RGB
  * @return float gray
  */
-inline float rgb2gray(const sycl::uchar4 c)
+inline float rgb2gray(const sycl::uchar4& c_char)
 {
-    return 0.2989f * (float)c.x() + 0.5870f * (float)c.y() + 0.1140f * (float)c.z();
+    const sycl::float4 c = c_char.convert<float>();
+    return sycl::dot(sycl::float3(c.x(), c.y(), c.z()), sycl::float3(0.2989f, 0.5870f, 0.1140f));
 }
 
 /**
@@ -166,21 +168,15 @@ inline float CostYKfromLab(const int dx,
     //);
 
     // euclidean distance in Lab, assuming linear RGB
-    float deltaC = sycl::distance(c1, c2);
+    const float deltaC = sycl::distance(c1, c2) * invGammaC;
     // const float deltaC = fmaxf(fabs(c1.x-c2.x),fmaxf(fabs(c1.y-c2.y),fabs(c1.z-c2.z)));
-
-    deltaC *= invGammaC;
 
     // spatial distance to the center of the patch (in pixels)
     // without optimization
     // float deltaP = sqrtf(float(dx * dx + dy * dy));
-    float deltaP = sycl::sqrt(float(dx * dx + dy * dy));
+    const float deltaP = sycl::sqrt(float(dx * dx + dy * dy)) * invGammaP;
 
-    deltaP *= invGammaP;
-
-    deltaC += deltaP;
-
-    return sycl::half_precision::exp(-deltaC); // Yoon & Kweon
+    return sycl::half_precision::exp(-deltaC - deltaP); // Yoon & Kweon
     // return __expf(-(deltaC * deltaC / (2 * gammaC * gammaC))) * sqrtf(__expf(-(deltaP * deltaP / (2 * gammaP * gammaP)))); // DCB
     // return __expf(-((deltaC * deltaC / 2) * (invGammaC * invGammaC))) * sqrtf(__expf(-(((deltaP * deltaP / 2) * (invGammaP * invGammaP)))); // DCB
 }

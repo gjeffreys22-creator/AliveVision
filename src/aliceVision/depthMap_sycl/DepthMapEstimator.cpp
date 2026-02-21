@@ -52,7 +52,7 @@ DepthMapEstimator::DepthMapEstimator(const mvsUtils::MultiViewParams& mp,
                                               << "\t- stepXY: " << _refineParams.stepXY);
 }
 
-void DepthMapEstimator::getTilesList(const std::vector<int>& cams, std::vector<Tile>& tiles) const
+void DepthMapEstimator::getTilesList(const std::vector<int>& cams, std::vector<Tile>& tiles)
 {
     const int nbTilesPerCamera = _tileRoiList.size();
 
@@ -64,8 +64,11 @@ void DepthMapEstimator::getTilesList(const std::vector<int>& cams, std::vector<T
 
     for (int rc : cams)
     {
+        // "warm up" cpu cache
+        _ic.refreshImage_async(rc);
         // get R camera Tcs list
         const std::vector<int> tCams = _mp.findNearestCamsFromLandmarks(rc, _depthMapParams.maxTCams).getDataWritable();
+        _ic.refreshImages_async(tCams);
 
         // get R camera ROI
         const ROI rcImageRoi(Range(0, _mp.getWidth(rc)), Range(0, _mp.getHeight(rc)));
@@ -97,7 +100,6 @@ void DepthMapEstimator::getTilesList(const std::vector<int>& cams, std::vector<T
                 t.sgmTCams = tCams;
                 t.refineTCams = tCams;
             }
-
             tiles.push_back(t);
         }
     }
@@ -259,7 +261,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 sgmIt = sgmPerTile.insert(std::move(node)).position;
             }
 
-            if (_depthMapParams.useRefine) [[likely]]
+            if (_depthMapParams.useRefine)
             {
                 // add Refine T cameras to Device cache
                 for (const int tc : tile.refineTCams)
@@ -326,7 +328,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             ALICEVISION_LOG_TRACE(deviceName << ": begining semi-global matching of tile " << tilesDispatched);
             sycl::event rcComputed = sgm.sgmRc(tile, sgmDepthList, sycl::event());
 
-            if (_depthMapParams.useRefine) [[likely]]
+            if (_depthMapParams.useRefine)
             {
                 // smooth SGM thickness map
                 // in order to be a proper Refine input parameter
@@ -392,7 +394,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             deviceCache.freeMipmapImage(tc, queue);
         }
 
-        if (_depthMapParams.useRefine) [[likely]]
+        if (_depthMapParams.useRefine)
         {
             // add Refine T cameras to Device cache
             for (const int tc : readback.refineTCams)
@@ -445,7 +447,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 mergeNormalMapTiles(rc, _mp, _sgmParams.scale, _sgmParams.stepXY, "sgm");
             }
 
-            if (_depthMapParams.useRefine) [[likely]]
+            if (_depthMapParams.useRefine)
             {
                 if (_refineParams.exportIntermediateDepthSimMaps)
                 {

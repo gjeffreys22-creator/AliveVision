@@ -13,9 +13,9 @@ inline static constexpr float gauss(int x) {
 
 //template<int TRadius>
 static constexpr int TRadius = 2;
-sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
-                                      unsigned int downscale,
-                                      sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
+                                             unsigned int downscale,
+                                             sycl::queue& queue, sycl::event prerequisite)
 {
     // consts we can calculate outside of the kernel
     const int level = mipmapImage.getLevelInt(downscale);
@@ -73,10 +73,10 @@ sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
     });
 }
 
-sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl::float4, 2>& in_img_dmp,
-                                      DeviceMipmapImage& mipmapImage,
-                                      uint downscale,
-                                      sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl::float4, 2>& in_img_dmp,
+                                             DeviceMipmapImage& mipmapImage,
+                                             uint downscale,
+                                             sycl::queue& queue, sycl::event prerequisite)
 {
     // consts we can calculate outside of the kernel
     const int level = mipmapImage.getLevelInt(downscale);

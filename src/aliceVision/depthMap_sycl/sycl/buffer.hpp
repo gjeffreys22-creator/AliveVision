@@ -11,35 +11,26 @@
 namespace aliceVision {
 namespace depthMap {
 
+/**
+* @brief
+* @param[sycl::<uint, Dim>] dims size of multidimensional array
+* @param[sycl::<uint, Dim>] coords coordinates
+* @return
+*/
 template<int Dim>
-inline size_t getAddress(const sycl::vec<uint, Dim>& dims, const sycl::vec<uint, Dim>& coords) { static_assert(false, "Implemented only for 2 and 3 dimensions"); };
+static inline constexpr uint getAddress(const sycl::vec<uint, Dim>& dims, const sycl::vec<uint, Dim>& coords) {
+    uint sum = 0;
+    uint product = 1;
 
-/**
-* @brief
-* @param[sycl::uint2] dims size of 2D image
-* @param[sycl::uint2] coords coordinates
-* @return
-*/
-template<>
-inline size_t getAddress<2>(const sycl::uint2& dims, const sycl::uint2& coords)
-{
-    return coords.x()+
-        coords.y()*dims.x();
-}
+#pragma unroll
+    for(int i = 0; i < Dim; i++)
+    {
+        sum += coords[i]*product;
+        product *= dims[i];
+    }
 
-/**
-* @brief
-* @param[sycl::uint3] dims size of 3D volume
-* @param[sycl::uint3] coords coordinates
-* @return
-*/
-template<>
-inline size_t getAddress<3>(const sycl::uint3& dims, const sycl::uint3& coords)
-{
-    return coords.x()+
-        coords.y()*dims.x()+
-        coords.z()*dims.x()*dims.y();
-}
+    return sum;
+};
 
 } // namespace depthMap
 } // namespace aliceVision

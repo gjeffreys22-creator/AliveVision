@@ -516,12 +516,12 @@ sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefi
 
 // helper function
 template<typename inType, typename outType>
-sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
-                             const SyclDevicePitchedAccess<inType, 3>& in_3dVol,
-                             const unsigned int y,
-                             const sycl::range<2>& range,
-                             const sycl::uint3& axisT,
-                             sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
+                                    const SyclDevicePitchedAccess<inType, 3>& in_3dVol,
+                                    const unsigned int y,
+                                    const sycl::range<2>& range,
+                                    const sycl::uint3& axisT,
+                                    sycl::queue& queue, sycl::event prerequisite)
 {
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
@@ -531,20 +531,27 @@ sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dImg,
             v[axisT.x()] = id[0];
             v[axisT.y()] = y;
             v[axisT.z()] = id[1];
-            out_2dImg(sycl::uint2(id[0], id[1])) = static_cast<outType>(in_3dVol(v));
+            out_2dImg(sycl::uint2(id[0], id[1])) = in_3dVol(v);
         });
      });
 }
 
 // helper function
 template<typename T>
-sycl::event volumeInitYSlice(SyclDevicePitchedAccess<T, 3>& volume,
-                             const unsigned int y,
-                             const T& cst,
-                             const sycl::range<2>& range,
-                             const sycl::uint3& axisT,
-                             sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event volumeInitYSlice(SyclDevicePitchedAccess<T, 3>& volume,
+                                    const unsigned int y,
+                                    const T& cst,
+                                    const sycl::range<2>& range,
+                                    const sycl::uint3& axisT,
+                                    sycl::queue& queue, sycl::event prerequisite)
 {
+    if(axisT.x() == 0 &&
+       axisT.y() == 1 &&
+       axisT.z() == 2)
+    {
+        return queue.fill(&volume(sycl::uint3(0, y, 0)), cst, volume.getUnitsTotal(), prerequisite);
+    }
+    else
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
 

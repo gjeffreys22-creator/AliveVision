@@ -66,7 +66,7 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
     if (nbThreads == 1)
     {
         const sycl::device& device = devices[0];
-       ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
+        ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
         sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()});
         devicejob.compute(queue, cams);
     }

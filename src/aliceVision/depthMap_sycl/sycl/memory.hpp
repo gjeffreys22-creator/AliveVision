@@ -360,7 +360,8 @@ class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
 
     // see below with copy() functions
     inline sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
-
+    inline void copyFrom(const image::Image<image::RGBfColor>& img);
+    inline void copyTo(image::Image<image::RGBfColor>& img) const;
 
     inline Type* getBuffer() { return buffer; }
     inline const Type* getBuffer() const { return buffer; }
@@ -469,6 +470,8 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
     // see below with copy() functions
     inline sycl::event copyFrom(const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite);
     inline sycl::event copyFrom(const SyclHostMemoryHeap<Type, Dim>& src, sycl::event prerequisite);
+    inline sycl::event copyFrom(const image::Image<image::RGBAfColor>& img, sycl::event prerequisite);
+    inline sycl::event copyTo(image::Image<image::RGBAfColor>& img, sycl::event prerequisite);
 
     Type* getBuffer() { return buffer; }
     sycl::queue& getQueue() { return queue; }
@@ -487,9 +490,11 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
         return &(this->buffer[y*this->getUnitsInDim(0)*this->getUnitsInDim(2)]);
     }
 
-    bool allocate(const SyclSize<Dim>& size)
+    inline bool allocate(SyclSize<Dim> size)
     {
         this->setSize(size, false);
+
+        assert(buffer==nullptr && "Memory leak, deallocate before calling allocate again");
 
         buffer = sycl::malloc_device<Type>(this->getUnitsTotal(), queue);
 
@@ -526,11 +531,21 @@ protected:
         _dims([&]{
             sycl::vec<unsigned int, Dim> dims{};
 #pragma unroll
-            for(int i=0; i<Dim; i++)
+            for(int i = Dim; i--;)
                 dims[i] = owner.getUnitsInDim(i);
             return dims;
         } ())
     {};
+public:
+    const sycl::vec<uint, Dim>& getDims() const { return _dims; };
+
+    size_t getUnitsTotal() const {
+        size_t product = 1;
+#pragma unroll
+        for(int i = 0; i < Dim; i++)
+            product *= _dims[i];
+        return product;
+    };
 };
 
 template<class Type, unsigned Dim>
@@ -720,94 +735,132 @@ inline sycl::event SyclHostMemoryHeap<Type, Dim>::copyFrom(const SyclDeviceMemor
     }
 }
 
-/*********************************************************************************
- * copy functions
- *********************************************************************************/
-
-template<class Type, unsigned Dim>
-inline sycl::event copy(SyclHostMemoryHeap<Type, Dim>& dst, const SyclDeviceMemoryPitched<Type, Dim>& src, sycl::event prerequisite)
-{
-    return dst.copyFrom(src, prerequisite);
-}
-
-template<class Type, unsigned Dim>
-inline sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclHostMemoryHeap<Type, Dim>& _src, sycl::queue& queue, sycl::event prerequisite)
-{
-    return _dst.copyFrom(_src, queue, prerequisite);
-}
-
-template<class Type, unsigned Dim>
-inline sycl::event copy(SyclDeviceMemoryPitched<Type, Dim>& _dst, const SyclDeviceMemoryPitched<Type, Dim>& _src, sycl::queue& queue, sycl::event prerequisite)
-{
-    return _dst.copyFrom(_src, queue, prerequisite);
-}
-
-inline sycl::event copy(SyclDeviceMemoryPitched<sycl::float4, 2>& dst,
+template<>
+inline sycl::event SyclDeviceMemoryPitched<sycl::float4, 2>::copyFrom(
                         const image::Image<image::RGBAfColor>& img,
                         sycl::event prerequisite)
 {
-    /* copy image from imageCache to SYCL device-side image buffer
-     * sycl::float4 and RGBA floating-point color should have the same memory layout
-     * image::Image and SyclHostMemoryHeap both use row-major order
-     */
-    static_assert(sizeof(sycl::float4) == sizeof(image::RGBAfColor));
-    assert(img.width() == dst.getUnitsInDim(0));
-    assert(img.height() == dst.getUnitsInDim(1));
-    return dst.getQueue().memcpy(dst.getBytePtr(), (unsigned char*)img.data(), dst.getUnitsTotal()*sizeof(sycl::float4), prerequisite);
+    static constexpr size_t size = sizeof(sycl::float4);
+    static_assert(size == sizeof(image::RGBAfColor));
+
+    assert(img.cols() <= this->getSize()[0]);
+    assert(img.rows() <= this->getSize()[1]);
+
+    if(img.width() == this->getUnitsInDim(0))
+        return this->getQueue().memcpy(this->getBytePtr(),
+                                       (unsigned char*)img.data(),
+                                       img.size()*sizeof(sycl::float4),
+                                       prerequisite);
+    else
+        for(int r = 0; r < img.rows(); r++)
+            prerequisite = this->getQueue().memcpy(this->getBytePtr() + r * this->getSize()[0] * size,
+                                                   (unsigned char*)img.data() + r * img.cols() * size,
+                                                   img.cols()*sizeof(sycl::float4),
+                                                   prerequisite);
+    return prerequisite;
 }
 
-template<typename T>
-inline void copy(SyclHostMemoryHeap<sycl::vec<T, 3>, 2>& dst,
-                 const image::Image<image::RGBfColor>& img)
+template<>
+inline void SyclHostMemoryHeap<SyclRGB, 2>::copyFrom(const image::Image<image::RGBfColor>& img)
 {
     const int width = img.width();
     const int height = img.width();
-    assert(width == dst.getUnitsInDim(0));
-    assert(height == dst.getUnitsInDim(1));
+    assert(width == this->getUnitsInDim(0));
+    assert(height == this->getUnitsInDim(1));
     // copy image from host memory to output images
-    for (int x = 0; x < width; ++x)
+    for (int y = 0; y < height; ++y)
     {
-        for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
         {
             const image::RGBfColor value_in = img(y, x);
-            sycl::vec<T, 3>& value_out = dst(size_t(x), size_t(y));
+            SyclRGB& value_out = this->operator()(size_t(x), size_t(y));
             value_out.x() = value_in.r();
             value_out.y() = value_in.g();
             value_out.z() = value_in.b();
         }
     }
-    /* doesn't work as sycl::float3 is 16 byte aligned
-    static_assert(sizeof(sycl::float3) == sizeof(image::RGBfColor));
-    assert(img->width() == this->getUnitsInDim(0));
-    assert(img->height() == this->getUnitsInDim(1));
-    return queue.memcpy((unsigned char*)img.data(), dst.getBytePtr(), dst.getUnitsTotal()*sizeof(sycl::float3), prerequisite);
-    */
 }
 
-inline sycl::event copy(image::Image<image::RGBAfColor>& img,
-                        SyclDeviceMemoryPitched<sycl::float4, 2>& src,
-                        sycl::event prerequisite)
-{
-    static_assert(sizeof(sycl::float4) == sizeof(image::RGBAfColor));
-    assert(img.width() == src.getUnitsInDim(0));
-    assert(img.height() == src.getUnitsInDim(1));
-    return src.getQueue().memcpy(src.getBytePtr(), (unsigned char*)img.data(), src.getUnitsTotal()*sizeof(sycl::float4), prerequisite);
-}
-
-template<typename T>
-inline void copy(image::Image<image::RGBfColor>& img,
-                 const SyclHostMemoryHeap<sycl::vec<T, 3>, 2>& src)
+template<>
+inline void SyclHostMemoryHeap<sycl::float3, 2>::copyFrom(const image::Image<image::RGBfColor>& img)
 {
     const int width = img.width();
     const int height = img.width();
-    assert(width == src.getUnitsInDim(0));
-    assert(height == src.getUnitsInDim(1));
+    assert(width == this->getUnitsInDim(0));
+    assert(height == this->getUnitsInDim(1));
     // copy image from host memory to output images
-    for (int x = 0; x < width; ++x)
+    for (int y = 0; y < height; ++y)
     {
-        for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
         {
-            const sycl::float3 value_in = src(size_t(x), size_t(y)).template convert<float>();
+            const image::RGBfColor value_in = img(y, x);
+            sycl::float3& value_out = this->operator()(size_t(x), size_t(y));
+            value_out.x() = value_in.r();
+            value_out.y() = value_in.g();
+            value_out.z() = value_in.b();
+        }
+    }
+}
+
+template<>
+inline sycl::event SyclDeviceMemoryPitched<sycl::float4, 2>::copyTo(
+                        image::Image<image::RGBAfColor>& img,
+                        sycl::event prerequisite)
+{
+    static constexpr size_t size = sizeof(sycl::float4);
+    static_assert(size == sizeof(image::RGBAfColor));
+
+    assert(img.cols() <= this->getSize()[0]);
+    assert(img.rows() <= this->getSize()[1]);
+
+    if(img.width() == this->getUnitsInDim(0))
+        return this->getQueue().memcpy((unsigned char*)img.data(),
+                                       this->getBytePtr(),
+                                       img.size()*sizeof(sycl::float4),
+                                       prerequisite);
+    else
+        for(int r = 0; r < img.rows(); r++)
+            prerequisite = this->getQueue().memcpy((unsigned char*)img.data() + r * img.cols() * size,
+                                                   this->getBytePtr() + r * this->getSize()[0] * size,
+                                                   img.cols()*sizeof(sycl::float4),
+                                                   prerequisite);
+    return prerequisite;
+}
+
+template<>
+inline void SyclHostMemoryHeap<SyclRGB, 2>::copyTo(image::Image<image::RGBfColor>& img) const
+{
+    const int width = img.width();
+    const int height = img.width();
+    assert(width == this->getUnitsInDim(0));
+    assert(height == this->getUnitsInDim(1));
+    // copy image from host memory to output images
+    for (int y = 0; y < height; ++y)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            const sycl::float3 value_in = this->operator()(size_t(x), size_t(y)).convert<float>();
+            image::RGBfColor& value_out = img(y, x);
+            value_out.r() = value_in.x();
+            value_out.g() = value_in.y();
+            value_out.b() = value_in.z();
+        }
+    }
+}
+
+template<>
+inline void SyclHostMemoryHeap<sycl::float3, 2>::copyTo(image::Image<image::RGBfColor>& img) const
+{
+    const int width = img.width();
+    const int height = img.width();
+    assert(width == this->getUnitsInDim(0));
+    assert(height == this->getUnitsInDim(1));
+    // copy image from host memory to output images
+    for (int y = 0; y < height; ++y)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            const sycl::float3 value_in = this->operator()(size_t(x), size_t(y)).convert<float>();
             image::RGBfColor& value_out = img(y, x);
             value_out.r() = value_in.x();
             value_out.g() = value_in.y();

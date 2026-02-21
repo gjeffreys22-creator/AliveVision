@@ -24,36 +24,45 @@ namespace depthMap {
 
 inline sycl::float2 getCellSmoothStepEnergy(const CameraParams& rcDeviceCamParams,
                                             const SyclDevicePitchedAccess<float, 2>& in_depth_acc,
-                                            const sycl::float2& cell0,
-                                            const sycl::float2& offsetRoi)
+                                            const sycl::uint2& cell0,
+                                            const sycl::uint2& offsetRoi)
 {
     sycl::float2 out = sycl::float2(0.0f, 180.0f);
 
     // get pixel depth from the depth texture
-    const float d0 = in_depth_acc.sample_near(cell0);
+    const float d0 = in_depth_acc(cell0);
 
     // early exit: depth is <= 0
     if(d0 <= 0.0f)
         return out;
 
     // consider the neighbor pixels
-    const sycl::float2 cellL = cell0 + sycl::float2( 0.f, -1.f); // Left
-    const sycl::float2 cellR = cell0 + sycl::float2( 0.f,  1.f); // Right
-    const sycl::float2 cellU = cell0 + sycl::float2(-1.f,  0.f); // Up
-    const sycl::float2 cellB = cell0 + sycl::float2( 1.f,  0.f); // Bottom
+    const sycl::int2 max = in_depth_acc.getDims().convert<int>() - 1;
+    const sycl::uint2 cellL = sycl::clamp(cell0.convert<int>() + sycl::int2(0, -1),
+                                          sycl::int2(0),
+                                          max).convert<uint>(); // Left
+    const sycl::uint2 cellR = sycl::clamp(cell0.convert<int>() + sycl::int2(0, 1),
+                                          sycl::int2(0),
+                                          max).convert<uint>(); // Right
+    const sycl::uint2 cellT = sycl::clamp(cell0.convert<int>() + sycl::int2(-1, 0),
+                                          sycl::int2(0),
+                                          max).convert<uint>(); // Top
+    const sycl::uint2 cellB = sycl::clamp(cell0.convert<int>() + sycl::int2(0, 1),
+                                          sycl::int2(0),
+                                          max).convert<uint>(); // Bottom
 
     // get associated depths from depth texture
-    const float dL = in_depth_acc.sample_near(cellL);
-    const float dR = in_depth_acc.sample_near(cellR);
-    const float dU = in_depth_acc.sample_near(cellU);
-    const float dB = in_depth_acc.sample_near(cellB);
+    const float dL = in_depth_acc(cellL);
+    const float dR = in_depth_acc(cellR);
+    const float dT = in_depth_acc(cellT);
+    const float dB = in_depth_acc(cellB);
 
     // get associated 3D points
-    const sycl::float3 p0 = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, cell0 + offsetRoi, d0);
-    const sycl::float3 pL = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, cellL + offsetRoi, dL);
-    const sycl::float3 pR = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, cellR + offsetRoi, dR);
-    const sycl::float3 pU = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, cellU + offsetRoi, dU);
-    const sycl::float3 pB = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, cellB + offsetRoi, dB);
+    const sycl::float3 p0 = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, (cell0 + offsetRoi).convert<float>(), d0);
+    const sycl::float3 pL = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, (cellL + offsetRoi).convert<float>(), dL);
+    const sycl::float3 pR = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, (cellR + offsetRoi).convert<float>(), dR);
+    const sycl::float3 pT = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, (cellT + offsetRoi).convert<float>(), dT);
+    const sycl::float3 pB = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, (cellB + offsetRoi).convert<float>(), dB);
 
     // compute the average point based on neighbors (cg)
     sycl::float3 cg = sycl::float3(0.0f);
@@ -61,7 +70,7 @@ inline sycl::float2 getCellSmoothStepEnergy(const CameraParams& rcDeviceCamParam
 
     if(dL > 0.0f) { cg = cg + pL; n++; }
     if(dR > 0.0f) { cg = cg + pR; n++; }
-    if(dU > 0.0f) { cg = cg + pU; n++; }
+    if(dT > 0.0f) { cg = cg + pT; n++; }
     if(dB > 0.0f) { cg = cg + pB; n++; }
 
     // if we have at least one valid depth
@@ -85,9 +94,9 @@ inline sycl::float2 getCellSmoothStepEnergy(const CameraParams& rcDeviceCamParam
         e = sycl::fmax(e, (180.0f - angleBetwABandAC(p0, pL, pR)));
         n++;
     }
-    if(dU > 0.0f && dB > 0.0f)
+    if(dT > 0.0f && dB > 0.0f)
     {
-        e = sycl::fmax(e, (180.0f - angleBetwABandAC(p0, pU, pB)));
+        e = sycl::fmax(e, (180.0f - angleBetwABandAC(p0, pT, pB)));
         n++;
     }
     // the higher the energy, the less flat the area
@@ -553,7 +562,7 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
 
                 if (depthOpt > 0.0f)
                 {
-                    const sycl::float2 depthSmoothStepEnergy = getCellSmoothStepEnergy(camParams, inout_tmpOptDepthMap_acc, rCoords.convert<float>(), roiBegin.convert<float>()); // (smoothStep, energy)
+                    const sycl::float2 depthSmoothStepEnergy = getCellSmoothStepEnergy(camParams, inout_tmpOptDepthMap_acc, rCoords, roiBegin); // (smoothStep, energy)
                     float stepToSmoothDepth = depthSmoothStepEnergy.x();
                     stepToSmoothDepth = sycl::copysign(sycl::fmin(sycl::fabs(stepToSmoothDepth), sgmPixSize / 10.0f), stepToSmoothDepth);
                     const float depthEnergy = depthSmoothStepEnergy.y(); // max angle with neighbors

@@ -33,8 +33,8 @@ struct PatchPatternSubpart
     float level;        //< subpart related mipmap level (>=0)
     float downscale;    //< subpart related mipmap downscale (>=1)
     float weight;       //< subpart related similarity weight in range (0, 1)
-    bool isCircle;      //< subpart is a circle
     int wsh;            //< subpart half-width (full and circle)
+    bool isCircle;      //< subpart is a circle
 };
 
 /**

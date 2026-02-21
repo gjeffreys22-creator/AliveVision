@@ -96,7 +96,7 @@ void DeviceCache::addMipmapImage(int camId,
     if(not allocSuccess) return;
 
     // copy image from imageCache to SYCL device-side image buffer
-    copy(img_dmp, *img, sycl::event()).wait();
+    img_dmp.copyFrom(*img, sycl::event()).wait();
 
     ALICEVISION_LOG_TRACE(deviceName << ": Building mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 

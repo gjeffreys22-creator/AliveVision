@@ -160,8 +160,8 @@ public:
 
     inline SyclRGBA bilinear(sycl::float2 tex_coords, const unsigned int& level) const {
         const LevelInfo info = getLevelInfo(level);
-        tex_coords = sycl::clamp(tex_coords, 0.f, 1.f);
         tex_coords *= info.dims.convert<float>();
+        tex_coords = sycl::clamp(tex_coords, sycl::float2(0.f), (info.dims - 1).convert<float>());
 
         const sycl::float2 coordsf = sycl::floor(tex_coords);
         const sycl::uint2 BLc = coordsf.convert<uint>();
@@ -186,17 +186,13 @@ public:
      * @param level level to sample
      */
     inline const SyclRGBA trilinear(sycl::float2 coords, float level) const {
-        if (level >= _levels) [[unlikely]] return bilinear(coords, _levels);
-        else [[likely]]
-        {
-            const float levelUp = sycl::floor(level);
-            const float levelDown = sycl::ceil(level);
+        const float levelUp = sycl::floor(level);
+        const float levelDown = sycl::ceil(level);
 
-            const SyclRGBA valueUp = bilinear(coords, int(levelUp));
-            const SyclRGBA valueDown = bilinear(coords, int(levelDown));
+        const SyclRGBA valueUp = bilinear(coords, int(levelUp));
+        const SyclRGBA valueDown = bilinear(coords, int(levelDown));
 
-            return sycl::mix(valueUp, valueDown, level-levelUp);
-        }
+        return sycl::mix(valueUp, valueDown, level-levelUp);
     }
 
     /**
@@ -204,8 +200,8 @@ public:
      * @param coords unnormalized xy *Already scaled to particular level*
      * @param level level to sample
      */
-    inline SyclRGBA& operator()(sycl::uint2 coords, int level) const {
-        const LevelInfo info = this->getLevelInfo(level);
+    inline SyclRGBA& operator()(const sycl::uint2& coords, const int& level) const {
+        const LevelInfo info = getLevelInfo(level);
         return _imgAcc(info.offset + getAddress<2>(info.dims, coords));
     }
 
