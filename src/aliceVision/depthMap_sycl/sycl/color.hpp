@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
 #include <aliceVision/depthMap_sycl/sycl/matrix.hpp>
 
 // for the R camera, image alpha should be at least 0.9f (computation area)

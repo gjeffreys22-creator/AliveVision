@@ -9,8 +9,6 @@
 #include <aliceVision/depthMap_sycl/sycl/divUp.hpp>
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
 
-#define ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS 8
-
 namespace aliceVision {
 namespace depthMap {
 
@@ -100,65 +98,37 @@ class MipmapImageAccess
 {
 private:
     struct LevelInfo {
-        sycl::uint2 dims; //< dimension of a particular level
         size_t offset;    //< memory offset into array
-
-        // various construcors needed for array initialization
-        LevelInfo() : dims{0}, offset{0} {}
-        LevelInfo(int x) : dims{ sycl::int2(x).convert<uint>() }, offset{ static_cast<size_t>(x) } {}
-        LevelInfo(sycl::uint2 dims_in, size_t offset_in) : dims{dims_in}, offset{offset_in} {}
+        sycl::uint2 dims; //< dimension of a particular level
     };
 
-    inline LevelInfo getLevelInfo(const unsigned int& level) const {
-        if (level < ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS) [[likely]] // should always be the case in normal usage
+    inline LevelInfo getLevelInfo(const unsigned int level) const {
+        LevelInfo info = {0, _dims};
+        for(int i = 0; i < level; i++)
         {
-            return _precalcOffsets[level];
+            info.offset += info.dims.x()*info.dims.y();
+            info.dims = sycl::uint2(divUp(info.dims.x(), 2), divUp(info.dims.y(), 2));
         }
-        else [[unlikely]]
-        {
-            LevelInfo info = _precalcOffsets[ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS - 1];
-            for(int i = ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS; i <= level; i++)
-            {
-                info.offset += info.dims.x()*info.dims.y();
-                info.dims = sycl::uint2(divUp(info.dims.x(), 2), divUp(info.dims.y(), 2));
-            }
-            return info;
-        }
+        return info;
+    }
+
+    /**
+     * @brief Return reference to particular pixel at particular level
+     * @param coords unnormalized xy *Already scaled to particular level*
+     * @param info private levelInfo that has already been calculated
+     */
+    inline SyclRGBA& operator()(const sycl::uint2& coords, const LevelInfo info) const {
+        return _imgAcc(info.offset + getAddress<2>(info.dims, coords));
     }
 
 public:
     explicit MipmapImageAccess(const DeviceMipmapImage& owner) :
         _levels(owner.getLevels()),
-        _width(owner.getWidth()),
-        _height(owner.getHeight()),
-        _precalcOffsets([&] () {
-            sycl::marray<LevelInfo, ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS> precalcOffsets;
-
-            unsigned int downscale = owner.getMinDownscale();
-            size_t offset = 0;
-
-#pragma unroll
-            for(int i = 0; i < ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS; i++)
-            {
-                SyclSize<2> levelSize = owner.getDimensions(downscale);
-
-                precalcOffsets[i] = LevelInfo {
-                    sycl::uint2(levelSize[0], levelSize[1]),
-                    offset,
-                };
-
-                offset += levelSize[0]*levelSize[1];
-                downscale *= 2;
-
-                if (downscale > owner.getMaxDownscale()) break;
-            }
-
-            return precalcOffsets;
-        } ()),
+        _dims(owner.getWidth(), owner.getHeight()),
         _imgAcc(SyclDevicePitchedAccess(owner.getImage()))
     {};
 
-    inline SyclRGBA bilinear(sycl::float2 tex_coords, const unsigned int& level) const {
+    inline SyclRGBA bilinear(sycl::float2 tex_coords, const unsigned int level) const {
         const LevelInfo info = getLevelInfo(level);
         tex_coords *= info.dims.convert<float>();
         tex_coords = sycl::clamp(tex_coords, sycl::float2(0.f), (info.dims - 1).convert<float>());
@@ -167,12 +137,12 @@ public:
         const sycl::uint2 BLc = coordsf.convert<uint>();
         const sycl::uint2 TRc = sycl::ceil(tex_coords).convert<uint>();
 
-        const SyclRGBA bl = this->operator()(BLc, level);
-        const SyclRGBA tr = this->operator()(TRc, level);
-        const SyclRGBA br = this->operator()(sycl::uint2(TRc.x(), BLc.y()), level);
-        const SyclRGBA tl = this->operator()(sycl::uint2(BLc.x(), TRc.y()), level);
+        const SyclRGBA bl = this->operator()(BLc, info);
+        const SyclRGBA br = this->operator()(sycl::uint2(TRc.x(), BLc.y()), info);
+        const SyclRGBA tl = this->operator()(sycl::uint2(BLc.x(), TRc.y()), info);
+        const SyclRGBA tr = this->operator()(TRc, info);
 
-        const sycl::vec<float, 2> mix = tex_coords - coordsf;
+        const sycl::float2 mix = tex_coords - coordsf;
 
         const SyclRGBA b = sycl::mix(bl, br, mix.x()); // Bottom
         const SyclRGBA t = sycl::mix(tl, tr, mix.x()); // Top
@@ -185,7 +155,7 @@ public:
      * @param coords normalized xy
      * @param level level to sample
      */
-    inline const SyclRGBA trilinear(sycl::float2 coords, float level) const {
+    inline const SyclRGBA trilinear(const sycl::float2& coords, const float level) const {
         const float levelUp = sycl::floor(level);
         const float levelDown = sycl::ceil(level);
 
@@ -200,18 +170,16 @@ public:
      * @param coords unnormalized xy *Already scaled to particular level*
      * @param level level to sample
      */
-    inline SyclRGBA& operator()(const sycl::uint2& coords, const int& level) const {
+    inline SyclRGBA& operator()(const sycl::uint2& coords, const int level) const {
         const LevelInfo info = getLevelInfo(level);
         return _imgAcc(info.offset + getAddress<2>(info.dims, coords));
     }
 
 private:
     // private members
-    const unsigned int _levels;                                               //< downscale levels
-    const unsigned int _width;                                                //< original image buffer width (no downscale)
-    const unsigned int _height;                                               //< original image buffer height (no downscale)
-    const SyclDevicePitchedAccess<SyclRGBA, 1> _imgAcc;                       //< accessor in device memory
-    const sycl::marray<LevelInfo, ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS> _precalcOffsets; //< list of precaculuated dimensions and memory offsets for levels
+    const SyclDevicePitchedAccess<SyclRGBA, 1> _imgAcc;                //< accessor in device memory
+    const sycl::uint2 _dims;                                           //< original image buffer size (no downscale)
+    const size_t _levels;                                              //< downscale levels
 };
 
 }  // namespace depthMap

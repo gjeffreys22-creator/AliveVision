@@ -104,7 +104,7 @@ struct simStat
 
          // without optimization
          // const float rawSim = getVarianceXYW() / sqrtf(getVarianceXW() * getVarianceYW());
-         const float rawSim = sycl::half_precision::divide(getVarianceXYW(), sqrtf(getVarianceXW() * getVarianceYW()));
+         const float rawSim = getVarianceXYW() * sycl::half_precision::rsqrt(getVarianceXW() * getVarianceYW());
 
          const float sim = sycl::isfinite(rawSim) ? -rawSim : 1.0f;
          // sim = fmaxf(fminf(sim, 1.0f), -1.0f); // clamp

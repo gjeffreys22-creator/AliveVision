@@ -69,7 +69,6 @@ DeviceMipmapImage::DeviceMipmapImage(const SyclDeviceMemoryPitched<sycl::float4,
     _height(in_img_dmp.getSize().y()),
     _levels(std::log2(maxDownscale / minDownscale) + 1)
 {
-    if (_levels > ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS) ALICEVISION_LOG_DEBUG("WARNING: more than " << ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS << " levels (" << _levels << ") requested. This number is larger than the value of ALICEVISION_PRECALCULATED_MIPMAP_OFFSETS this build of AliceVision was compiled with. Performance of mipmap images will be significantly degraded");
     if (not allocSuccess) return;
     sycl::event sync{};
 

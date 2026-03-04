@@ -32,6 +32,22 @@ static inline constexpr uint getAddress(const sycl::vec<uint, Dim>& dims, const 
     return sum;
 };
 
+template<>
+inline constexpr uint getAddress<3>(const sycl::uint3& dims, const sycl::uint3& coords) {
+    uint sum = 0;
+    uint product = 1;
+
+#pragma unroll
+    for(int i : {2, 1, 0}) // put z coords at begining for cache efficiency
+    {
+        sum += coords[i]*product;
+        product *= dims[i];
+    }
+
+    return sum;
+};
+
+
 } // namespace depthMap
 } // namespace aliceVision
 

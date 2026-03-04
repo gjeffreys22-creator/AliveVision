@@ -6,9 +6,9 @@
 
 // this used to be a lookup table based on std::expf, but constexpr sycl::exp allows for cleaner code and faster execution
 
-constexpr float delta = 1.0f;
+static constexpr int delta = 1;
 inline static constexpr float gauss(int x) {
-    return sycl::exp(-(x * x) / (2 * delta * delta));
+    return sycl::exp(-float(x * x) / float(2 * delta * delta));
 }
 
 //template<int TRadius>
@@ -32,16 +32,16 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
 
-        h.parallel_for(sycl::range<2>(size_h.x(), size_h.y()), [=](auto idx) {
+        h.parallel_for(sycl::range<1>(size_h.x() * size_h.y()), [=](auto idx) {
             sycl::float4 sumColor = sycl::float4(0.0f);
             float sumFactor = 0.0f;
-            const sycl::uint2 coords = sycl::uint2(idx[0], idx[1]);
+            const sycl::uint2 coords = sycl::uint2(idx[0] % size.x(), idx[0] / size.x());
 
 #pragma unroll
-            for(int i = -TRadius; i <= TRadius; i++)
+            for(int j = -TRadius; j <= TRadius; j++)
             {
 #pragma unroll
-                for(int j = -TRadius; j <= TRadius; j++)
+                for(int i = -TRadius; i <= TRadius; i++)
                 {
                     // Local offset
                     const sycl::int2 offset = sycl::int2(i, j);
@@ -93,8 +93,8 @@ inline sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl:
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
 
-        h.parallel_for(sycl::range<2>(size_h.x(), size_h.y()), [=](auto idx) {
-            sycl::uint2 coords = sycl::uint2(idx[0], idx[1]);
+        h.parallel_for(sycl::range<1>(size_h.x() * size_h.y()), [=](auto idx) {
+            sycl::uint2 coords = sycl::uint2(idx[0] % size.x(), idx[0] / size.x());
 
             sycl::float4 inPix{0};
             if(computeDownscale)
@@ -102,11 +102,11 @@ inline sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl:
                 // compute gausian blur
                 float sumFactor = 0.0f;
 
-                for(int i = -downscale; i <= downscale; i++) // Note: gausian radius is downscale level
+                for(int j = -downscale; j <= downscale; j++) // Note: gausian radius is downscale level
                 {
-                    for(int j = -downscale; j <= downscale; j++)
+                    for(int i = -downscale; i <= downscale; i++)
                     {
-                        const sycl::float4 sampPix = in_img_acc(((coords * downscale).convert<int>() + sycl::int2(j, i)).convert<uint>());
+                        const sycl::float4 sampPix = in_img_acc(((coords * downscale).convert<int>() + sycl::int2(i, j)).convert<uint>());
 
                         const float factor = gauss(i) * gauss(j); // domain factor
 

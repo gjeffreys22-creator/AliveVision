@@ -15,7 +15,7 @@ namespace depthMap {
  * @param[in] b an integer value
  * @return nearest higher integer value of round a / b.
  */
-inline unsigned int divUp(unsigned int a, unsigned int b) { return (a % b != 0) ? (a / b + 1) : (a / b); }
+inline constexpr unsigned int divUp(const unsigned int a, const unsigned int b) { return a / b + (a % b != 0); } // quozient and remainder should be calculated in the same instruction
 
 }  // namespace depthMap
 }  // namespace aliceVision

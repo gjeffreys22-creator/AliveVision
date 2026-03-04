@@ -9,28 +9,12 @@
 namespace aliceVision {
 namespace depthMap {
 
-inline double sycl_hypot2(double x, double y)
-{
-    return sycl::length(sycl::double2(x, y));
-}
-
 // Symmetric Householder reductio3 to tridiago3al form.
 
-static void sycl_tred2(double V0[], double V1[], double V2[], double d[], double e[])
+static inline void sycl_tred2(double V[3][3], double d[3], double e[3])
 {
     int i, j, k;
     double scale, h, f, g, hh;
-    double V[3][3];
-
-    V[0][0] = V0[0];
-    V[0][1] = V0[1];
-    V[0][2] = V0[2];
-    V[1][0] = V1[0];
-    V[1][1] = V1[1];
-    V[1][2] = V1[2];
-    V[2][0] = V2[0];
-    V[2][1] = V2[1];
-    V[2][2] = V2[2];
 
     for(j = 0; j < 3; j++)
     {
@@ -71,7 +55,7 @@ static void sycl_tred2(double V0[], double V1[], double V2[], double d[], double
                 h += d[k] * d[k];
             }
             f = d[i - 1];
-            g = sqrt(h);
+            g = sycl::sqrt(h);
             if(f > 0)
             {
                 g = -g;
@@ -162,37 +146,15 @@ static void sycl_tred2(double V0[], double V1[], double V2[], double d[], double
     }
     V[3 - 1][3 - 1] = 1.0;
     e[0] = 0.0;
-
-    V0[0] = V[0][0];
-    V0[1] = V[0][1];
-    V0[2] = V[0][2];
-    V1[0] = V[1][0];
-    V1[1] = V[1][1];
-    V1[2] = V[1][2];
-    V2[0] = V[2][0];
-    V2[1] = V[2][1];
-    V2[2] = V[2][2];
 }
 
 // Symmetric tridiago3al QL algorithm.
 
-static void sycl_tql2(double V0[], double V1[], double V2[], double d[], double e[])
+static inline void sycl_tql2(double V[3][3], double d[3], double e[3])
 {
     int i, l, m, iter, k, j;
     double f, g, p, r, dl1, h, c, c2, c3, el1, s, s2;
     double tst1;
-    double eps;
-    double V[3][3];
-
-    V[0][0] = V0[0];
-    V[0][1] = V0[1];
-    V[0][2] = V0[2];
-    V[1][0] = V1[0];
-    V[1][1] = V1[1];
-    V[1][2] = V1[2];
-    V[2][0] = V2[0];
-    V[2][1] = V2[1];
-    V[2][2] = V2[2];
 
     for(i = 1; i < 3; i++)
     {
@@ -202,7 +164,7 @@ static void sycl_tql2(double V0[], double V1[], double V2[], double d[], double 
 
     f = 0.0;
     tst1 = 0.0;
-    eps = pow(2.0, -52.0);
+    constexpr double eps = 2.220446049250313080847263336181640625e-16; // 2 ^ -52
     for(l = 0; l < 3; l++)
     {
 
@@ -233,7 +195,7 @@ static void sycl_tql2(double V0[], double V1[], double V2[], double d[], double 
 
                 g = d[l];
                 p = (d[l + 1] - g) / (2.0 * e[l]);
-                r = sycl_hypot2(p, 1.0);
+                r = sycl::hypot(p, 1.0);
                 if(p < 0)
                 {
                     r = -r;
@@ -264,7 +226,7 @@ static void sycl_tql2(double V0[], double V1[], double V2[], double d[], double 
                     s2 = s;
                     g = c * e[i];
                     h = c * p;
-                    r = sycl_hypot2(p, e[i]);
+                    r = sycl::hypot(p, e[i]);
                     e[i + 1] = s * r;
                     s = e[i] / r;
                     c = p / r;
@@ -318,34 +280,14 @@ static void sycl_tql2(double V0[], double V1[], double V2[], double d[], double 
             }
         }
     }
-
-    V0[0] = V[0][0];
-    V0[1] = V[0][1];
-    V0[2] = V[0][2];
-    V1[0] = V[1][0];
-    V1[1] = V[1][1];
-    V1[2] = V[1][2];
-    V2[0] = V[2][0];
-    V2[1] = V[2][1];
-    V2[2] = V[2][2];
 }
 
-static void sycl_eigen_decomposition(double A[3][3], double V0[], double V1[], double V2[], double d[])
+static inline void sycl_eigen_decomposition(double V[3][3], double d[3])
 {
     double e[3];
 
-    V0[0] = A[0][0];
-    V0[1] = A[0][1];
-    V0[2] = A[0][2];
-    V1[0] = A[1][0];
-    V1[1] = A[1][1];
-    V1[2] = A[1][2];
-    V2[0] = A[2][0];
-    V2[1] = A[2][1];
-    V2[2] = A[2][2];
-
-    sycl_tred2(V0, V1, V2, d, e);
-    sycl_tql2(V0, V1, V2, d, e);
+    sycl_tred2(V, d, e);
+    sycl_tql2(V, d, e);
 }
 
 struct sycl_stat3d
@@ -361,7 +303,7 @@ struct sycl_stat3d
     double yzsum;
     double count;
 
-    sycl_stat3d()
+    constexpr sycl_stat3d()
     {
         xsum = 0.0;
         ysum = 0.0;
@@ -375,7 +317,7 @@ struct sycl_stat3d
         count = 0;
     }
 
-    void update(const sycl::float3& p, const float& w)
+    inline void update(const sycl::float3& p, const float& w)
     {
         xxsum += (double)p.x() * (double)p.x();
         yysum += (double)p.y() * (double)p.y();
@@ -389,56 +331,58 @@ struct sycl_stat3d
         count += w;
     }
 
-    void getEigenVectorsDesc(sycl::float3& cg, sycl::float3& v1, sycl::float3& v2, sycl::float3& v3, float& d1, float& d2, float& d3)
+    inline void getEigenVectorsDesc(sycl::float3& cg, /*sycl::float3& v1, sycl::float3& v2, */sycl::float3& v3/*, float& d1, float& d2, float& d3*/)
     {
-        double A[3][3], V[3][3], d[3];
+        double V[3][3], d[3];
 
         double xmean = xsum / count;
         double ymean = ysum / count;
         double zmean = zsum / count;
 
-        A[0][0] = (xxsum - xsum * xmean - xsum * xmean + xmean * xmean * count) / (double)(count);
-        A[0][1] = (xysum - ysum * xmean - xsum * ymean + xmean * ymean * count) / (double)(count);
-        A[0][2] = (xzsum - zsum * xmean - xsum * zmean + xmean * zmean * count) / (double)(count);
-        A[1][0] = (xysum - xsum * ymean - ysum * xmean + ymean * xmean * count) / (double)(count);
-        A[1][1] = (yysum - ysum * ymean - ysum * ymean + ymean * ymean * count) / (double)(count);
-        A[1][2] = (yzsum - zsum * ymean - ysum * zmean + ymean * zmean * count) / (double)(count);
-        A[2][0] = (xzsum - xsum * zmean - zsum * xmean + zmean * xmean * count) / (double)(count);
-        A[2][1] = (yzsum - ysum * zmean - zsum * ymean + zmean * ymean * count) / (double)(count);
-        A[2][2] = (zzsum - zsum * zmean - zsum * zmean + zmean * zmean * count) / (double)(count);
+        V[0][0] = (xxsum - xsum * xmean - xsum * xmean + xmean * xmean * count) / (double)(count);
+        V[0][1] = (xysum - ysum * xmean - xsum * ymean + xmean * ymean * count) / (double)(count);
+        V[0][2] = (xzsum - zsum * xmean - xsum * zmean + xmean * zmean * count) / (double)(count);
+        V[1][0] = (xysum - xsum * ymean - ysum * xmean + ymean * xmean * count) / (double)(count);
+        V[1][1] = (yysum - ysum * ymean - ysum * ymean + ymean * ymean * count) / (double)(count);
+        V[1][2] = (yzsum - zsum * ymean - ysum * zmean + ymean * zmean * count) / (double)(count);
+        V[2][0] = (xzsum - xsum * zmean - zsum * xmean + zmean * xmean * count) / (double)(count);
+        V[2][1] = (yzsum - ysum * zmean - zsum * ymean + zmean * ymean * count) / (double)(count);
+        V[2][2] = (zzsum - zsum * zmean - zsum * zmean + zmean * zmean * count) / (double)(count);
 
         // should be sorted
-        sycl_eigen_decomposition(A, V[0], V[1], V[2], d);
+        sycl_eigen_decomposition(V, d);
 
-        v1 = sycl::float3((float)V[0][2], (float)V[1][2], (float)V[2][2]);
-        normalize(v1);
-        v2 = sycl::float3((float)V[0][1], (float)V[1][1], (float)V[2][1]);
-        normalize(v2);
-        v3 = sycl::float3((float)V[0][0], (float)V[1][0], (float)V[2][0]);
-        normalize(v3);
+        /*
+        v1 = sycl::normalize(sycl::float3((float)V[0][2], (float)V[1][2], (float)V[2][2]));
+        v2 = sycl::normalize(sycl::float3((float)V[0][1], (float)V[1][1], (float)V[2][1]));
+        */
+        v3 = sycl::normalize(sycl::float3((float)V[0][0], (float)V[1][0], (float)V[2][0]));
 
         cg.x() = (float)(xsum / count);
         cg.y() = (float)(ysum / count);
         cg.z() = (float)(zsum / count);
 
+        /*
         d1 = (float)d[2];
         d2 = (float)d[1];
         d3 = (float)d[0];
+        */
     }
 
-    bool computePlaneByPCA(sycl::float3& p, sycl::float3& n)
+    inline bool computePlaneByPCA(sycl::float3& p, sycl::float3& n)
     {
         if(count < 3.0)
         {
             return false;
         }
 
-        sycl::float3 cg, v1, v2, v3;
-        float d1, d2, d3;
-        getEigenVectorsDesc(cg, v1, v2, v3, d1, d2, d3);
+        //sycl::float3 cg, v1, v2, v3;
+        //float d1, d2, d3;
+        getEigenVectorsDesc(p, /*v1, v2, */n/*, d1, d2, d3*/);
 
+        /*
         p = cg;
-        n = v3;
+        n = v3;*/
 
         return true;
     }

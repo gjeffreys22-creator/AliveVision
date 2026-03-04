@@ -48,8 +48,7 @@ inline sycl::float2 project3DPoint(const sycl::marray<float, 12>& M3x4, const sy
     // return make_float2(p.x / p.z, p.y / p.z);
 
     const sycl::float3 p = M3x4mulV3(M3x4, V);
-    const float pzInv = sycl::half_precision::recip(p.z()); // half_precision evaluates with approx. 10 bits
-    return sycl::float2(p.x(), p.y())*pzInv;
+    return sycl::half_precision::divide(sycl::float2(p.x(), p.y()), sycl::float2(p.z()));
 }
 
 static constexpr void M3x3mulM3x3(sycl::marray<float, 9>& O3x3, const sycl::marray<float, 9>& A3x3, const sycl::marray<float, 9>& B3x3)
@@ -203,12 +202,12 @@ inline sycl::float3 lineLineIntersect(float& k,
     const float fract = numer / denom;
 
     //const sycl::float2 muab = sycl::float2(fract, (d1343 + d4321 * fract) / d4343);
-    const float mub = (d1343 + d4321 * fract) / d4343;
+    const float mub = (d4321 * fract + d1343) / d4343;
 
     const sycl::float3 pa = p1 + p21 * fract; //muab.x
     const sycl::float3 pb = p3 + p43 * mub; //muab.y
 
-    const sycl::float3 S = (pa + pb) / 2.0;
+    const sycl::float3 S = (pa + pb) * 0.5;
 
     k = fract;
     l = mub;
@@ -226,7 +225,7 @@ inline sycl::float3 lineLineIntersect(float& k,
  */
 static constexpr float sigmoid(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
 {
-    return zeroVal + (endVal - zeroVal) * (1.0f / (1.0f + sycl::exp(10.0f * ((xval - sigMid) / sigwidth))));
+    return zeroVal + (endVal - zeroVal) * (1.0f / (1.0f + sycl::exp(10.f * (xval - sigMid) / sigwidth)));
 }
 
 /**

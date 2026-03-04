@@ -126,7 +126,9 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
         h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
 
             // corresponding volume coordinates
-            const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
+            const sycl::uint3 v = sycl::uint3(id[0], 
+                                              id[1], 
+                                              id[2] + depthRange.begin);
 
             // corresponding image coordinates
             const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
@@ -526,12 +528,14 @@ inline sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dI
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
 
-        h.parallel_for(range, [=](sycl::id<2> id) {
+        h.parallel_for(range[0] * range[1], [=](sycl::id<1> id) {
+            const uint x = id[0] / range[1];
+            const uint z = id[0] % range[1];
             sycl::uint3 v;
-            v[axisT.x()] = id[0];
+            v[axisT.x()] = x;
             v[axisT.y()] = y;
-            v[axisT.z()] = id[1];
-            out_2dImg(sycl::uint2(id[0], id[1])) = in_3dVol(v);
+            v[axisT.z()] = z;
+            out_2dImg(sycl::uint2(z, x)) = in_3dVol(v);
         });
      });
 }
@@ -654,11 +658,11 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
             h.depends_on(prerequisite);
 
             h.parallel_for(ColZ, [=](sycl::id<1> id) {
-                TSimAcc bestCst = ym1Acc(sycl::uint2(id[0], 0));
+                TSimAcc bestCst = ym1Acc(sycl::uint2(0, id[0]));
 
                 for(int z = 1; z < volDimZ; ++z)
                 {
-                    const TSimAcc cst = ym1Acc(sycl::uint2(id[0], z));
+                    const TSimAcc cst = ym1Acc(sycl::uint2(z, id[0]));
                     bestCst = sycl::min(bestCst, cst);
                 }
                 bestSimInYm1_acc(id[0]) = bestCst;
@@ -676,14 +680,14 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
         prerequisite = queue.submit([&](sycl::handler& h) {
             h.depends_on(prerequisite);
 
-            h.parallel_for(VolXZp1, [=](sycl::id<2> id) {
-                const int x = id[0];
-                const int z = id[1] + 1;
+            h.parallel_for(VolXZp1[0] * VolXZp1[1], [=](sycl::id<1> id) {
+                const int x = id[0] / VolXZp1[1];
+                const int z = id[0] % VolXZp1[1] + 1;
                 sycl::uint3 v;
                 v[axisT.x()] = x;
                 v[axisT.y()] = y;
                 v[axisT.z()] = z;
-                const sycl::uint2 c(x, z);
+                const sycl::uint2 c(z, x);
 
                 // find texture offset
                 const int beginX = (axisT.x() == 0) ? roiXbegin : roiYbegin;
@@ -720,9 +724,9 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                 }
 
                 const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
-                const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z - 1)); // M1: minus 1 over depths
+                const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(z - 1, x)); // M1: minus 1 over depths
                 const TSimAcc pathCostMD = ym1Acc(c);
-                const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z + 1)); // P1: plus 1 over depths
+                const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(z + 1, x)); // P1: plus 1 over depths
                 const float minCost = multi_fmin(float(pathCostMD),
                                                  float(pathCostMDM1 + P1),
                                                  float(pathCostMDP1 + P1),
