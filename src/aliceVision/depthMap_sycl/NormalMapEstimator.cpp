@@ -42,6 +42,9 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
             // get R camera parameters
             CameraParams camParams = getCameraParameters(rc, 1 /*downscale*/, _mp);
 
+            // init prerequisite
+            sycl::event event{};
+
             // read input depth map
             image::Image<float> in_depthMap;
             mvsUtils::readMap(rc, _mp, mvsUtils::EFileType::depthMapFiltered, in_depthMap);
@@ -65,22 +68,23 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
             // copy input depth map into depth/sim map in device memory
             // note: we don't need similarity for normal map computation
             //       we use depth/sim map in order to avoid code duplication
-            SyclDeviceMemoryPitched<sycl::float2, 2> in_depthSimMap_dmp(out_normalMap_dmp.getSize(), allocSuccess, queue);
+            SyclDeviceMemoryPitched<sycl::float2, 2> in_depthMap_dmp(out_normalMap_dmp.getSize(), allocSuccess, queue);
 
             if (!allocSuccess) ALICEVISION_THROW_ERROR("Not enough device memory to compute normal map!")
 
             {
-                SyclHostMemoryHeap<sycl::float2, 2> in_depthSimMap_hmh(in_depthSimMap_dmp.getSize(), queue);
+                SyclHostMemoryHeap<sycl::float2, 2> in_depthMap_hmh(in_depthMap_dmp.getSize(), queue);
 
-                for (int x = 0; x < width; ++x)
-                    for (int y = 0; y < height; ++y)
-                        in_depthSimMap_hmh(size_t(x), size_t(y)) = sycl::float2(in_depthMap(y, x), 1.f);
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x)
+                        in_depthMap_hmh(size_t(x), size_t(y)).x() = in_depthMap(y, x);
 
-                in_depthSimMap_dmp.copyFrom(in_depthSimMap_hmh, sycl::event()).wait();
+                event = in_depthMap_dmp.copyFrom(in_depthMap_hmh, event);
             }
 
             // compute normal map synchronosly
-            sycl_depthSimMapComputeNormal(out_normalMap_dmp, in_depthSimMap_dmp, camParams, 1 /*step*/, roi, queue, sycl::event()).wait();
+            event = sycl_depthMapComputeNormal(out_normalMap_dmp, in_depthMap_dmp, camParams, 1 /*step*/, roi, queue, event);
+            event.wait();
 
             // write output normal map
             writeNormalMapFiltered(rc, _mp, tileParams, roi, out_normalMap_dmp, queue);

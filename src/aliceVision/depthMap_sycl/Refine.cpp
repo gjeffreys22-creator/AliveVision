@@ -30,7 +30,6 @@ namespace depthMap {
     _sgmNormalMap_dmp(queue),
     _normalMap_dmp(queue),
     _volumeRefineSim_dmp(queue),
-    _optTmpDepthMap_dmp(queue),
     _optImgVariance_dmp(queue),
     _queue(queue)
 {
@@ -64,42 +63,7 @@ namespace depthMap {
 
     // allocate depth/sim map optimization buffers
     if (_refineParams.useColorOptimization)
-    {
-        allocationSuccess &= _optTmpDepthMap_dmp.allocate(depthSimMapDim);
         allocationSuccess &= _optImgVariance_dmp.allocate(depthSimMapDim);
-    }
-}
-
-double Refine::getDeviceMemoryConsumption() const
-{
-    size_t bytes = 0;
-
-    bytes += _sgmDepthPixSizeMap_dmp.getBytesPadded();
-    bytes += _refinedDepthSimMap_dmp.getBytesPadded();
-    bytes += _optimizedDepthSimMap_dmp.getBytesPadded();
-    bytes += _sgmNormalMap_dmp.getBytesPadded();
-    bytes += _normalMap_dmp.getBytesPadded();
-    bytes += _volumeRefineSim_dmp.getBytesPadded();
-    bytes += _optTmpDepthMap_dmp.getBytesPadded();
-    bytes += _optImgVariance_dmp.getBytesPadded();
-
-    return (double(bytes) / (1024.0 * 1024.0));
-}
-
-double Refine::getDeviceMemoryConsumptionUnpadded() const
-{
-    size_t bytes = 0;
-
-    bytes += _sgmDepthPixSizeMap_dmp.getBytesUnpadded();
-    bytes += _refinedDepthSimMap_dmp.getBytesUnpadded();
-    bytes += _optimizedDepthSimMap_dmp.getBytesUnpadded();
-    bytes += _sgmNormalMap_dmp.getBytesUnpadded();
-    bytes += _normalMap_dmp.getBytesUnpadded();
-    bytes += _volumeRefineSim_dmp.getBytesUnpadded();
-    bytes += _optTmpDepthMap_dmp.getBytesUnpadded();
-    bytes += _optImgVariance_dmp.getBytesUnpadded();
-
-    return (double(bytes) / (1024.0 * 1024.0));
 }
 
 sycl::event Refine::refineRc(const Tile& tile,
@@ -206,7 +170,7 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
 
     // initialize the similarity volume at 0
     // each tc filtered and inverted similarity value will be summed in this volume
-    prerequisite = sycl_volumeInitialize(_volumeRefineSim_dmp, TSimRefine(0.f), _queue, prerequisite);
+    prerequisite = sycl_volumeInitialize(_volumeRefineSim_dmp, TSimRefine(0.f), prerequisite);
 
     // get device cache instance
     DeviceCache& deviceCache = DeviceCache::getInstance();
@@ -234,37 +198,20 @@ sycl::event Refine::refineAndFuseDepthSimMap(const Tile& tile, sycl::event prere
                                    << "\t- tc: " << tc << " (" << (tci + 1) << "/" << tile.refineTCams.size() << ")" << std::endl
                                    << "\t- tile range x: [" << downscaledRoi.x.begin << " - " << downscaledRoi.x.end << "]" << std::endl
                                    << "\t- tile range y: [" << downscaledRoi.y.begin << " - " << downscaledRoi.y.end << "]" << std::endl);
-        if (_refineParams.useSgmNormalMap)
-        {
-            prerequisite = sycl_volumeRefineSimilarityNormal(
-                                    _volumeRefineSim_dmp,
-                                    _sgmDepthPixSizeMap_dmp,
-                                    _sgmNormalMap_dmp,
-                                    rcParams,
-                                    tcParams,
-                                    rcDeviceMipmapImage,
-                                    tcDeviceMipmapImage,
-                                    _refineParams,
-                                    depthRange,
-                                    downscaledRoi,
-                                    _queue,
-                                    prerequisite);
-        }
-        else
-        {
-            prerequisite = sycl_volumeRefineSimilarityNoNormal(
-                                    _volumeRefineSim_dmp,
-                                    _sgmDepthPixSizeMap_dmp,
-                                    rcParams,
-                                    tcParams,
-                                    rcDeviceMipmapImage,
-                                    tcDeviceMipmapImage,
-                                    _refineParams,
-                                    depthRange,
-                                    downscaledRoi,
-                                    _queue,
-                                    prerequisite);
-        }
+
+        prerequisite = sycl_volumeRefineSimilarity(
+                            _volumeRefineSim_dmp,
+                            _sgmDepthPixSizeMap_dmp,
+                            _refineParams.useSgmNormalMap ? &_sgmNormalMap_dmp : nullptr,
+                            rcParams,
+                            tcParams,
+                            rcDeviceMipmapImage,
+                            tcDeviceMipmapImage,
+                            _refineParams,
+                            depthRange,
+                            downscaledRoi,
+                            _queue,
+                            prerequisite);
     }
 
     // export intermediate volume information (if requested by user)
@@ -302,7 +249,6 @@ sycl::event Refine::optimizeDepthSimMap(const Tile& tile, sycl::event prerequisi
     sycl::event gradientDescent = sycl_depthSimMapOptimizeGradientDescent(
                                             _optimizedDepthSimMap_dmp,  // output depth/sim map optimized
                                             _optImgVariance_dmp,        // image variance buffer pre-allocate
-                                            _optTmpDepthMap_dmp,        // temporary depth map buffer pre-allocate
                                             _sgmDepthPixSizeMap_dmp,    // input SGM upscaled depth/pixSize map
                                             _refinedDepthSimMap_dmp,    // input refined and fused depth/sim map
                                             camParams,
@@ -328,7 +274,7 @@ void Refine::computeAndWriteNormalMap(const Tile& tile, const SyclDeviceMemoryPi
     ALICEVISION_LOG_INFO(tile << "Refine compute normal map of view id: " << _mp.getViewId(tile.rc) << ", rc: " << tile.rc << " (" << (tile.rc + 1)
                               << " / " << _mp.ncams << ").");
 
-    sycl_depthSimMapComputeNormal(_normalMap_dmp, in_depthSimMap_dmp, camParams, _refineParams.stepXY, downscaledRoi, _queue, prerequisite).wait();
+    sycl_depthMapComputeNormal(_normalMap_dmp, in_depthSimMap_dmp, camParams, _refineParams.stepXY, downscaledRoi, _queue, prerequisite).wait();
 
     writeNormalMap(tile.rc, _mp, _tileParams, tile.roi, _normalMap_dmp, _queue, _refineParams.scale, _refineParams.stepXY, name);
 }

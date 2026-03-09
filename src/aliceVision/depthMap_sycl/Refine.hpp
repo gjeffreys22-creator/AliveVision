@@ -47,18 +47,6 @@ class Refine
     inline const SyclDeviceMemoryPitched<sycl::float2, 2>& getDeviceDepthSimMap() const { return _optimizedDepthSimMap_dmp; }
 
     /**
-     * @brief Get memory consumpyion in device memory.
-     * @return device memory consumpyion (in MB)
-     */
-    double getDeviceMemoryConsumption() const;
-
-    /**
-     * @brief Get unpadded memory consumpyion in device memory.
-     * @return unpadded device memory consumpyion (in MB)
-     */
-    double getDeviceMemoryConsumptionUnpadded() const;
-
-    /**
      * @brief Refine for a single R camera the Semi-Global Matching depth/sim map.
      * @param[in] tile The given tile for Refine computation
      * @param[in] in_sgmDepthThicknessMap_dmp the SGM result depth/thickness map in device memory
@@ -113,7 +101,6 @@ class Refine
     SyclDeviceMemoryPitched<sycl::float3, 2> _sgmNormalMap_dmp;          //< rc upscaled SGM normal map (for experimentation purposes)
     SyclDeviceMemoryPitched<sycl::float3, 2> _normalMap_dmp;             //< rc normal map (for debug / intermediate results purposes)
     SyclDeviceMemoryPitched<TSimRefine, 3> _volumeRefineSim_dmp;   //< rc refine similarity volume
-    SyclDeviceMemoryPitched<float, 2> _optTmpDepthMap_dmp;         //< for color optimization: temporary depth map buffer
     SyclDeviceMemoryPitched<float, 2> _optImgVariance_dmp;         //< for color optimization: image variance buffer
     sycl::queue _queue;                                            //< queue for device execution
 };

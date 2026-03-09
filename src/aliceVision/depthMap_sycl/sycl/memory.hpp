@@ -595,7 +595,7 @@ public:
      * @note Only works in two dimensions
      * @param[in] coords coordinates to sample at
      * @return sampled texel
-     */
+     *\/
     inline Type linear(const sycl::vec<float, 2>& coords) const
     {
         const sycl::vec<float, 2> bl_c = sycl::floor(coords); // Bottom left
@@ -615,6 +615,7 @@ public:
 
         return sycl::mix(b_v, t_v, mix.y());
     };
+    */
 
     /**
      * @brief Nearest lookup at clamped unnormalized coords, in 2 dimensions
@@ -852,7 +853,7 @@ template<>
 inline void SyclHostMemoryHeap<sycl::float3, 2>::copyTo(image::Image<image::RGBfColor>& img) const
 {
     const int width = img.width();
-    const int height = img.width();
+    const int height = img.height();
     assert(width == this->getUnitsInDim(0));
     assert(height == this->getUnitsInDim(1));
     // copy image from host memory to output images

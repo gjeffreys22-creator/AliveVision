@@ -58,7 +58,7 @@ sycl::event sycl_volumeAdd(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_
         h.depends_on(prerequisite);
 
         h.parallel_for(inout_volume_dmp.getUnitsTotal(), [=](auto idx) {
-            inout_v_ptr[idx] = inout_v_ptr[idx] + in_v_ptr[idx];
+            inout_v_ptr[idx] += in_v_ptr[idx];
         });
     });
 }
@@ -126,8 +126,8 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
         h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
 
             // corresponding volume coordinates
-            const sycl::uint3 v = sycl::uint3(id[0], 
-                                              id[1], 
+            const sycl::uint3 v = sycl::uint3(id[0],
+                                              id[1],
                                               id[2] + depthRange.begin);
 
             // corresponding image coordinates
@@ -205,7 +205,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
 
             const TSim tfsim = TSim(fsim);
 
-            if(tfsim < fsim_1st)
+            if(fsim < fsim_1st)
             {
                 fsim_2nd = fsim_1st;
                 fsim_1st = tfsim;
@@ -218,17 +218,17 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
     });
 }
 
-sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
-                                              const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
-                                              const SyclDeviceMemoryPitched<sycl::float3, 2>& in_sgmNormalMap_dmp,
-                                              const CameraParams& rcParams,
-                                              const CameraParams& tcParams,
-                                              const DeviceMipmapImage& rcDeviceMipmapImage,
-                                              const DeviceMipmapImage& tcDeviceMipmapImage,
-                                              const RefineParams& refineParams,
-                                              const Range& depthRange,
-                                              const ROI& roi,
-                                              sycl::queue& queue, sycl::event prerequisite)
+sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
+                                        const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
+                                        const SyclDeviceMemoryPitched<sycl::float3, 2>* in_sgmNormalMap_dmp,
+                                        const CameraParams& rcParams,
+                                        const CameraParams& tcParams,
+                                        const DeviceMipmapImage& rcDeviceMipmapImage,
+                                        const DeviceMipmapImage& tcDeviceMipmapImage,
+                                        const RefineParams& refineParams,
+                                        const Range& depthRange,
+                                        const ROI& roi,
+                                        sycl::queue& queue, sycl::event prerequisite)
 {
     // get mipmap images level and dimensions
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
@@ -237,10 +237,20 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
     const SyclSize<2> tcLevelDim_h = tcDeviceMipmapImage.getDimensions(refineParams.scale);
     const sycl::uint2 tcLevelDim = sycl::uint2(tcLevelDim_h[0], tcLevelDim_h[1]);
 
+    const bool useNormalMap = in_sgmNormalMap_dmp != nullptr;
+
     // get image access
     SyclDevicePitchedAccess<TSimRefine, 3> inout_volSim_acc(inout_volSim_dmp);
     const SyclDevicePitchedAccess<sycl::float2, 2> in_sgmDepthPixSizeMap_acc(in_sgmDepthPixSizeMap_dmp);
-    const SyclDevicePitchedAccess<sycl::float3, 2> in_sgmNormalMap_acc(in_sgmNormalMap_dmp);
+    const SyclDevicePitchedAccess<sycl::float3, 2> in_sgmNormalMap_acc = [&] () {
+        if(useNormalMap)
+        {
+            const SyclDeviceMemoryPitched<sycl::float3, 2>& nrm = *in_sgmNormalMap_dmp;
+            return SyclDevicePitchedAccess<sycl::float3, 2>{nrm};
+        }
+        // else
+        return SyclDevicePitchedAccess<sycl::float3, 2>{SyclDeviceMemoryPitched<sycl::float3, 2>{queue}}; // Dummy object that we don't care about. Trying to access it will result in a nullptr dereference
+    } ();
     const MipmapImageAccess rcDeviceMipmapAcc(rcDeviceMipmapImage);
     const MipmapImageAccess tcDeviceMipmapAcc(tcDeviceMipmapImage);
 
@@ -305,7 +315,10 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
                 patch.y = sycl::normalize(sycl::cross(v1, v2));
 
                 // initialize patch normal from input normal map
-                patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+                if(useNormalMap)
+                    patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+                else
+                    patch.n = sycl::normalize(v1 + v2);
 
                 patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
             }
@@ -361,8 +374,6 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
             // add the output similarity value
 #ifdef TSIM_REFINE_USE_HALF
             // note: using built-in half addition can give bad results on some gpus
-            //*outSimPtr = __hadd(*outSimPtr, TSimRefine(fsimInvertedFiltered));
-            //*outSimPtr = __hadd(*outSimPtr, __float2half(fsimInvertedFiltered));
             outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
 #else
             outSimRef += TSimRefine(fsimInvertedFiltered);
@@ -370,151 +381,6 @@ sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine
         });
     });
 }
-
-sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
-                                              const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
-                                              const CameraParams& rcParams,
-                                              const CameraParams& tcParams,
-                                              const DeviceMipmapImage& rcDeviceMipmapImage,
-                                              const DeviceMipmapImage& tcDeviceMipmapImage,
-                                              const RefineParams& refineParams,
-                                              const Range& depthRange,
-                                              const ROI& roi,
-                                              sycl::queue& queue, sycl::event prerequisite)
-{
-    // get mipmap images level and dimensions
-    const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
-    const SyclSize<2> rcLevelDim_h = rcDeviceMipmapImage.getDimensions(refineParams.scale);
-    const sycl::uint2 rcLevelDim = sycl::uint2(rcLevelDim_h[0], rcLevelDim_h[1]);
-    const SyclSize<2> tcLevelDim_h = tcDeviceMipmapImage.getDimensions(refineParams.scale);
-    const sycl::uint2 tcLevelDim = sycl::uint2(tcLevelDim_h[0], tcLevelDim_h[1]);
-
-    // get image access
-    SyclDevicePitchedAccess<TSimRefine, 3> inout_volSim_acc(inout_volSim_dmp);
-    const SyclDevicePitchedAccess<sycl::float2, 2> in_sgmDepthPixSizeMap_acc(in_sgmDepthPixSizeMap_dmp);
-    const MipmapImageAccess rcDeviceMipmapAcc(rcDeviceMipmapImage);
-    const MipmapImageAccess tcDeviceMipmapAcc(tcDeviceMipmapImage);
-
-    // bits we can calculate outside of the kernel
-    const int volDimZ = inout_volSim_dmp.getSize().z();
-    const int stepXY = refineParams.stepXY;
-    const float wsh = refineParams.wsh;
-    const bool useCustomPatchPattern = refineParams.useConsistentScale;
-    const bool useConsistentScale = refineParams.useCustomPatchPattern;
-    const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
-    const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
-    const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
-
-    // kernel launch
-    return queue.submit([&](sycl::handler& h) {
-        h.depends_on(prerequisite);
-
-        h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
-            // corresponding volume coordinates
-            const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
-
-            // corresponding image coordinates
-            const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
-
-            // corresponding input sgm depth/pixSize (middle depth)
-            const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
-
-            // sgm depth (middle depth) invalid or masked
-            if(in_sgmDepthPixSize.x() <= 0.0f)
-                return;
-
-            // initialize rc 3d point at sgm depth (middle depth)
-            sycl::float3 p = get3DPointForPixelAndDepthFromRC(rcParams, icoords, in_sgmDepthPixSize.x());
-
-            // compute relative depth index offset from z center
-            const int relativeDepthIndexOffset = v.z() - ((volDimZ - 1) / 2);
-
-            if(relativeDepthIndexOffset != 0)
-            {
-                // not z center
-                // move rc 3d point by relative depth index offset * sgm pixSize
-                const float pixSizeOffset = relativeDepthIndexOffset * in_sgmDepthPixSize.y(); // input sgm pixSize
-                move3DPointByRcPixSize(p, rcParams, pixSizeOffset);
-            }
-
-            // compute patch
-            Patch patch;
-            patch.p = p;
-            patch.d = computePixSize(rcParams, p);
-
-            // computeRotCSEpip
-            {
-                // vector from the reference camera to the 3d point
-                sycl::float3 v1 = sycl::normalize(rcParams.C - patch.p);
-                // vector from the target camera to the 3d point
-                sycl::float3 v2 = sycl::normalize(tcParams.C - patch.p);
-
-                // y has to be orthogonal to the epipolar plane
-                // n has to be on the epipolar plane
-                // x has to be on the epipolar plane
-
-                patch.y = sycl::normalize(sycl::cross(v1, v2));
-
-                // initialize patch normal from v1 & v2
-                patch.n = sycl::normalize((v1 + v2) / 2.0f);
-
-                patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
-            }
-
-            // we need positive and filtered similarity values
-            constexpr bool invertAndFilter = true;
-
-            float fsimInvertedFiltered = std::numeric_limits<float>::infinity();
-
-            // compute similarity
-            if(useCustomPatchPattern)
-            {
-                fsimInvertedFiltered =
-                    compNCCby3DptsYK_customPatchPattern<invertAndFilter>(rcParams,
-                                                                         tcParams,
-                                                                         rcDeviceMipmapAcc,
-                                                                         tcDeviceMipmapAcc,
-                                                                         rcLevelDim,
-                                                                         tcLevelDim,
-                                                                         rcMipmapLevel,
-                                                                         invGammaC,
-                                                                         invGammaP,
-                                                                         useConsistentScale,
-                                                                         patch,
-                                                                         patchPattern);
-            }
-            else
-            {
-                fsimInvertedFiltered =
-                    compNCCby3DptsYK<invertAndFilter>(rcParams,
-                                                      tcParams,
-                                                      rcDeviceMipmapAcc,
-                                                      tcDeviceMipmapAcc,
-                                                      rcLevelDim,
-                                                      tcLevelDim,
-                                                      rcMipmapLevel,
-                                                      wsh,
-                                                      invGammaC,
-                                                      invGammaP,
-                                                      useConsistentScale,
-                                                      patch);
-            }
-
-            if(fsimInvertedFiltered == std::numeric_limits<float>::infinity()) // invalid similarity
-            {
-                // do nothing
-                return;
-            }
-
-            // get output similarity pointer
-            TSimRefine& outSimRef = inout_volSim_acc(v);
-
-            // add the output similarity value
-            outSimRef += TSimRefine(fsimInvertedFiltered);
-        });
-    });
-}
-
 
 // helper function
 template<typename inType, typename outType>
@@ -528,14 +394,14 @@ inline sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dI
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
 
-        h.parallel_for(range[0] * range[1], [=](sycl::id<1> id) {
-            const uint x = id[0] / range[1];
-            const uint z = id[0] % range[1];
+        h.parallel_for(range, [=](sycl::id<2> id) {
+            const uint x = id[0];
+            const uint z = id[1];
             sycl::uint3 v;
             v[axisT.x()] = x;
             v[axisT.y()] = y;
             v[axisT.z()] = z;
-            out_2dImg(sycl::uint2(z, x)) = in_3dVol(v);
+            out_2dImg(sycl::uint2(x, z)) = in_3dVol(v);
         });
      });
 }
@@ -549,13 +415,6 @@ inline sycl::event volumeInitYSlice(SyclDevicePitchedAccess<T, 3>& volume,
                                     const sycl::uint3& axisT,
                                     sycl::queue& queue, sycl::event prerequisite)
 {
-    if(axisT.x() == 0 &&
-       axisT.y() == 1 &&
-       axisT.z() == 2)
-    {
-        return queue.fill(&volume(sycl::uint3(0, y, 0)), cst, volume.getUnitsTotal(), prerequisite);
-    }
-    else
     return queue.submit([&](sycl::handler& h) {
         h.depends_on(prerequisite);
 
@@ -604,6 +463,10 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
     const float _P2 = sgmParams.p2Weighting;
     const float step = sgmParams.stepXY;
 
+    // find texture offset
+    const int beginX = (axisT.x() == 0) ? roiXbegin : roiYbegin;
+    const int beginY = (axisT.x() == 0) ? roiYbegin : roiXbegin;
+
     // get mipmap images level and dimensions
     const sycl::uint2 rcLevelDim = sycl::uint2(rcLevelDim_h[0], rcLevelDim_h[1]);
     const sycl::float2 rcInvLevelDim = 1.f / rcLevelDim.convert<float>();
@@ -611,7 +474,6 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
     // setup ranges
     const sycl::range<2> VolXZ(volDimX, volDimZ);
     const sycl::range<1> ColZ(volDimX);
-    const sycl::range<2> VolXZp1(volDimX, volDimZ-1);
 
     // Pointers
     SyclDeviceMemoryPitched<TSimAcc, 2>* xzSliceForY_dmpPtr   = &inout_volSliceAccA_dmp; // Y slice
@@ -658,11 +520,11 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
             h.depends_on(prerequisite);
 
             h.parallel_for(ColZ, [=](sycl::id<1> id) {
-                TSimAcc bestCst = ym1Acc(sycl::uint2(0, id[0]));
+                TSimAcc bestCst = ym1Acc(sycl::uint2(id[0], 0));
 
                 for(int z = 1; z < volDimZ; ++z)
                 {
-                    const TSimAcc cst = ym1Acc(sycl::uint2(z, id[0]));
+                    const TSimAcc cst = ym1Acc(sycl::uint2(id[0], z));
                     bestCst = sycl::min(bestCst, cst);
                 }
                 bestSimInYm1_acc(id[0]) = bestCst;
@@ -680,60 +542,59 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
         prerequisite = queue.submit([&](sycl::handler& h) {
             h.depends_on(prerequisite);
 
-            h.parallel_for(VolXZp1[0] * VolXZp1[1], [=](sycl::id<1> id) {
-                const int x = id[0] / VolXZp1[1];
-                const int z = id[0] % VolXZp1[1] + 1;
+            h.parallel_for(VolXZ, [=](sycl::id<2> id) {
+                const int x = id[0];
+                const int z = id[1];
                 sycl::uint3 v;
                 v[axisT.x()] = x;
                 v[axisT.y()] = y;
                 v[axisT.z()] = z;
-                const sycl::uint2 c(z, x);
-
-                // find texture offset
-                const int beginX = (axisT.x() == 0) ? roiXbegin : roiYbegin;
-                const int beginY = (axisT.x() == 0) ? roiYbegin : roiXbegin;
+                const sycl::uint2 c(x, z);
 
                 TSimAcc& sim_xz = yAcc(c);
                 float pathCost = 255.0f;
 
                 float P2 = 0;
 
-                if(_P2 < 0)
+                if(z >= 1 && z < volDimZ - 1)
                 {
-                    // _P2 convention: use negative value to skip the use of deltaC.
-                    P2 = sycl::fabs(_P2);
+                    if(_P2 < 0)
+                    {
+                        // _P2 convention: use negative value to skip the use of deltaC.
+                        P2 = sycl::fabs(_P2);
+                    }
+                    else
+                    {
+                        const int imX0 = (beginX + v.x()) * step; // current
+                        const int imY0 = (beginY + v.y()) * step;
+
+                        const int imX1 = imX0 - ySign * step * (axisT.y() == 0); // M1
+                        const int imY1 = imY0 - ySign * step * (axisT.y() == 1);
+
+                        const sycl::float4 gcr0 = rcMipmapImage_acc.trilinear(sycl::float2(float(imX0), float(imY0))*rcInvLevelDim, rcMipmapLevel).convert<float>();
+                        const sycl::float4 gcr1 = rcMipmapImage_acc.trilinear(sycl::float2(float(imX1), float(imY1))*rcInvLevelDim, rcMipmapLevel).convert<float>();
+                        const float deltaC = sycl::distance(sycl::float3(gcr0.x(), gcr0.y(), gcr0.z()),
+                                                            sycl::float3(gcr1.x(), gcr1.y(), gcr1.z()));
+
+                        // sigmoid f(x) = i + (a - i) * (1 / ( 1 + e^(10 * (x - P2) / w)))
+                        // see: https://www.desmos.com/calculator/1qvampwbyx
+                        // best values found from tests: i = 80, a = 255, w = 80, P2 = 100
+                        // historical values: i = 15, a = 255, w = 80, P2 = 20
+                        P2 = sigmoid(80.f, 255.f, 80.f, _P2, deltaC);
+                    }
+
+                    const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
+                    const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z - 1)); // M1: minus 1 over depths
+                    const TSimAcc pathCostMD = ym1Acc(c);
+                    const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z + 1)); // P1: plus 1 over depths
+                    const float minCost = multi_fmin(float(pathCostMD),
+                                                     float(pathCostMDM1 + P1),
+                                                     float(pathCostMDP1 + P1),
+                                                     float(bestCostInColM1 + P2));
+
+                    // if 'pathCostMD' is the minimal value of the depth
+                    pathCost = sim_xz + minCost - bestCostInColM1;
                 }
-                else
-                {
-                    const int imX0 = (beginX + v.x()) * step; // current
-                    const int imY0 = (beginY + v.y()) * step;
-
-                    const int imX1 = imX0 - ySign * step * (axisT.y() == 0); // M1
-                    const int imY1 = imY0 - ySign * step * (axisT.y() == 1);
-
-                    const sycl::float4 gcr0 = rcMipmapImage_acc.trilinear(sycl::float2(float(imX0), float(imY0))*rcInvLevelDim, rcMipmapLevel).convert<float>();
-                    const sycl::float4 gcr1 = rcMipmapImage_acc.trilinear(sycl::float2(float(imX1), float(imY1))*rcInvLevelDim, rcMipmapLevel).convert<float>();
-                    const float deltaC = sycl::distance(sycl::float3(gcr0.x(), gcr0.y(), gcr0.z()),
-                                                        sycl::float3(gcr1.x(), gcr1.y(), gcr1.z()));
-
-                    // sigmoid f(x) = i + (a - i) * (1 / ( 1 + e^(10 * (x - P2) / w)))
-                    // see: https://www.desmos.com/calculator/1qvampwbyx
-                    // best values found from tests: i = 80, a = 255, w = 80, P2 = 100
-                    // historical values: i = 15, a = 255, w = 80, P2 = 20
-                    P2 = sigmoid(80.f, 255.f, 80.f, _P2, deltaC);
-                }
-
-                const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
-                const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(z - 1, x)); // M1: minus 1 over depths
-                const TSimAcc pathCostMD = ym1Acc(c);
-                const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(z + 1, x)); // P1: plus 1 over depths
-                const float minCost = multi_fmin(float(pathCostMD),
-                                                 float(pathCostMDM1 + P1),
-                                                 float(pathCostMDP1 + P1),
-                                                 float(bestCostInColM1 + P2));
-
-                // if 'pathCostMD' is the minimal value of the depth
-                pathCost = sim_xz + minCost - bestCostInColM1;
 
                 // fill the current slice with the new similarity score
                 sim_xz = TSimAcc(pathCost);
@@ -1112,7 +973,7 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
 
                     // apply gaussian
                     // see: https://www.desmos.com/calculator/ribalnoawq
-                    sampleSim += simSum * sycl::exp(-((zs - sample) * (zs - sample)) / twoTimesSigmaPowerTwo);
+                    sampleSim += simSum * sycl::exp(-(zs - sample) * (zs - sample) / twoTimesSigmaPowerTwo);
                 }
 
                 if(sampleSim < bestSampleSim)

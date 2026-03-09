@@ -63,18 +63,6 @@ class Sgm
     inline const SyclDeviceMemoryPitched<sycl::float3, 2>& getDeviceNormalMap() const { return _normalMap_dmp; }
 
     /**
-     * @brief Get memory consumpyion in device memory.
-     * @return device memory consumpyion (in MB)
-     */
-    double getDeviceMemoryConsumption() const;
-
-    /**
-     * @brief Get unpadded memory consumpyion in device memory.
-     * @return unpadded device memory consumpyion (in MB)
-     */
-    double getDeviceMemoryConsumptionUnpadded() const;
-
-    /**
      * @brief Compute for a single R camera the Semi-Global Matching.
      * @param[in] tile The given tile for SGM computation
      * @param[in] tileDepthList the tile SGM depth list

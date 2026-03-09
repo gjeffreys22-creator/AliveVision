@@ -23,18 +23,11 @@ namespace aliceVision {
 namespace depthMap {
 
 inline sycl::float2 getCellSmoothStepEnergy(const CameraParams& rcDeviceCamParams,
-                                            const SyclDevicePitchedAccess<float, 2>& in_depth_acc,
+                                            const SyclDevicePitchedAccess<sycl::float2, 2>& in_depth_acc,
                                             const sycl::uint2& cell0,
                                             const sycl::uint2& offsetRoi)
 {
     sycl::float2 out = sycl::float2(0.0f, 180.0f);
-
-    // get pixel depth from the depth texture
-    const float d0 = in_depth_acc(cell0);
-
-    // early exit: depth is <= 0
-    if(d0 <= 0.0f)
-        return out;
 
     // consider the neighbor pixels
     const sycl::int2 max = in_depth_acc.getDims().convert<int>() - 1;
@@ -47,15 +40,24 @@ inline sycl::float2 getCellSmoothStepEnergy(const CameraParams& rcDeviceCamParam
     const sycl::uint2 cellT = sycl::clamp(cell0.convert<int>() + sycl::int2(-1, 0),
                                           sycl::int2(0),
                                           max).convert<uint>(); // Top
-    const sycl::uint2 cellB = sycl::clamp(cell0.convert<int>() + sycl::int2(0, 1),
+    const sycl::uint2 cellB = sycl::clamp(cell0.convert<int>() + sycl::int2(1, 0),
                                           sycl::int2(0),
                                           max).convert<uint>(); // Bottom
 
     // get associated depths from depth texture
-    const float dL = in_depth_acc(cellL);
-    const float dR = in_depth_acc(cellR);
-    const float dT = in_depth_acc(cellT);
-    const float dB = in_depth_acc(cellB);
+    const float dT = in_depth_acc(cellT).x();
+
+    // get pixel depth from the depth texture
+    const float d0 = in_depth_acc(cell0).x();
+
+    // early exit: depth is <= 0
+    if(d0 <= 0.0f)
+        return out;
+
+    // get rest of associated depths
+    const float dB = in_depth_acc(cellB).x();
+    const float dL = in_depth_acc(cellL).x();
+    const float dR = in_depth_acc(cellR).x();
 
     // get associated 3D points
     const sycl::float3 p0 = get3DPointForPixelAndDepthFromRC(rcDeviceCamParams, (cell0 + offsetRoi).convert<float>(), d0);
@@ -260,6 +262,8 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
 
     // get R mipmap image level
     const float rcMipmapLevel = rcDeviceMipmapImage.getLevel(refineParams.scale);
+    const SyclSize<2> rcMipmapSize = rcDeviceMipmapImage.getDimensions(refineParams.scale);
+    const sycl::float2 invMMSize = 1.f / sycl::uint2(rcMipmapSize[0], rcMipmapSize[1]).convert<float>();
 
     // Accessors
     SyclDevicePitchedAccess out_upscaledDepthPixSizeMap_acc = SyclDevicePitchedAccess(out_upscaledDepthPixSizeMap_dmp);
@@ -280,30 +284,27 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
             sycl::float2& out_depthPixSize = out_upscaledDepthPixSizeMap_acc(rCoords);
 
             // filter masked pixels (alpha < 0.9f)
-            if(rcDeviceMipmapAcc(iCoords, rcMipmapLevel).w() < 0.9f)
+            if(rcDeviceMipmapAcc.trilinear(iCoords.convert<float>() * invMMSize, rcMipmapLevel).a() < ALICEVISION_DEPTHMAP_RC_MIN_ALPHA)
             {
-                out_depthPixSize = sycl::float2(-2.f, 0.f);
+                out_depthPixSize = {-2.f, 0.f};
                 return;
             }
 
             // find corresponding depth/thickness
             sycl::float2 out_depthThickness;
-            const sycl::float2 o = sycl::floor(rCoords.convert<float>() * ratio);
-            const sycl::uint2 roiSizeUp = (roiSize.convert<float>() * ratio).convert<uint>();
+            const sycl::float2 o = rCoords.convert<float>() * ratio;
+            const sycl::float2 p = sycl::floor(o);
             if(!interpolate)
             {
                 // nearest neighbor, no interpolation
-                out_depthThickness = in_sgmDepthThicknessMap_acc(sycl::min(sycl::floor(o).convert<uint>(),
-                                                                          roiSizeUp - 1));
+                out_depthThickness = in_sgmDepthThicknessMap_acc.sample_near(p);
             }
             else
             {
-                const sycl::uint2 p = sycl::min(sycl::floor(o).convert<uint>(), roiSizeUp - 2);
-
-                const sycl::float2 lu = in_sgmDepthThicknessMap_acc(p);
-                const sycl::float2 ru = in_sgmDepthThicknessMap_acc(p + sycl::uint2(1, 0));
-                const sycl::float2 rd = in_sgmDepthThicknessMap_acc(p + sycl::uint2(1, 1));
-                const sycl::float2 ld = in_sgmDepthThicknessMap_acc(p + sycl::uint2(0, 1));
+                const sycl::float2 lu = in_sgmDepthThicknessMap_acc.sample_near(p);
+                const sycl::float2 ru = in_sgmDepthThicknessMap_acc.sample_near(p + sycl::float2(1.f, 0));
+                const sycl::float2 ld = in_sgmDepthThicknessMap_acc.sample_near(p + sycl::float2(0, 1.f));
+                const sycl::float2 rd = in_sgmDepthThicknessMap_acc.sample_near(p + sycl::float2(1.f, 1.f));
 
                 if(lu.x() <= 0.0f || ru.x() <= 0.0f || rd.x() <= 0.0f || ld.x() <= 0.0f)
                 {
@@ -334,7 +335,7 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
                     }
                     if(count != 0)
                     {
-                        out_depthThickness = {sumDepthThickness.x() / float(count), sumDepthThickness.y() / float(count)};
+                        out_depthThickness = sumDepthThickness / float(count);
                     }
                     else
                     {
@@ -346,7 +347,7 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
                 else
                 {
                     // bilinear interpolation
-                    const sycl::float2 i = o - p.convert<float>();
+                    const sycl::float2 i = o - p;
                     const sycl::float2 u = sycl::mix(lu, ru, i.x());
                     const sycl::float2 d = sycl::mix(ld, rd, i.x());
                     out_depthThickness = sycl::mix(u, d, i.y());
@@ -371,21 +372,21 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
     });
 }
 
-sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 2>& out_normalMap_dmp,
-                                          const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
-                                          const CameraParams& camParams,
-                                          const int stepXY,
-                                          const ROI& roi,
-                                          sycl::queue& queue, sycl::event prerequisite)
+sycl::event sycl_depthMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 2>& out_normalMap_dmp,
+                                       const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
+                                       const CameraParams& camParams,
+                                       const int stepXY,
+                                       const ROI& roi,
+                                       sycl::queue& queue, sycl::event prerequisite)
 {
     // constants
-    constexpr uint wsh = 3;
+    constexpr int wsh = 3;
     const sycl::uint2 roiBegin = sycl::uint2(roi.x.begin, roi.y.begin);
     const sycl::uint2 roiSize = sycl::uint2(roi.width(), roi.height());
 
     // Accessors
     SyclDevicePitchedAccess out_normalMap_acc = SyclDevicePitchedAccess(out_normalMap_dmp);
-    const SyclDevicePitchedAccess in_depthSimMap_acc = SyclDevicePitchedAccess(in_depthSimMap_dmp);
+    const SyclDevicePitchedAccess in_depthMap_acc = SyclDevicePitchedAccess(in_depthSimMap_dmp);
 
     // kernel execution
     return queue.submit([&] (sycl::handler& h) {
@@ -399,20 +400,20 @@ sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 
 
 
             // corresponding input depth
-            const float in_depth = in_depthSimMap_acc(rCoords).x(); // use only depth
+            const float in_depth = in_depthMap_acc(rCoords).x(); // use only depth
 
             // corresponding output normal
-            sycl::float3& out_normal = out_normalMap_acc(rCoords);
+            sycl::float3& out_normalRef = out_normalMap_acc(rCoords);
 
             // no depth
             if(in_depth <= 0.0f)
             {
-                out_normal = sycl::float3(-1.f, -1.f, -1.f);
+                out_normalRef = sycl::float3(-1.f);
                 return;
             }
 
             const sycl::float3 p = get3DPointForPixelAndDepthFromRC(camParams, iCoords.convert<float>(), in_depth);
-            const float pixSize = sycl::length(p - get3DPointForPixelAndDepthFromRC(camParams, iCoords.convert<float>()+sycl::float2(1, 0), in_depth));
+            const float pixSize = sycl::length(p - get3DPointForPixelAndDepthFromRC(camParams, iCoords.convert<float>()+sycl::float2(1.f, 0.f), in_depth));
 
             sycl_stat3d s3d = sycl_stat3d();
 
@@ -420,21 +421,19 @@ sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 
             for(int yp = -wsh; yp <= wsh; ++yp)
             {
                 const int roiYp = int(rCoords.y()) + yp;
-                if(roiYp < 0)
-                    continue;
+                if(roiYp < 0 || roiYp >= roiSize.y()) continue;
 
 #pragma unroll
                 for(int xp = -wsh; xp <= wsh; ++xp)
                 {
                     const int roiXp = int(rCoords.x()) + xp;
-                    if(roiXp < 0)
-                        continue;
+                    if(roiXp < 0 || roiXp >= roiSize.x()) continue;
 
-                    const float depthP = in_depthSimMap_acc(sycl::uint2(roiXp, roiYp)).x();  // use only depth
+                    const float depthP = in_depthMap_acc(sycl::int2(roiXp, roiYp).convert<uint>()).x();  // use only depth
 
                     if((depthP > 0.0f) && (sycl::fabs(depthP - in_depth) < 30.0f * pixSize))
                     {
-                        const float w = 1.0f;
+                        constexpr double w = 1.0;
                         const sycl::float2 pixP = (iCoords.convert<int>()+sycl::int2(xp, yp)).convert<float>();
                         const sycl::float3 pP = get3DPointForPixelAndDepthFromRC(camParams, pixP, depthP);
                         s3d.update(pP, w);
@@ -447,27 +446,24 @@ sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 
 
             if(!s3d.computePlaneByPCA(pp, nn))
             {
-                out_normal = sycl::float3(-1.f);
+                out_normalRef = sycl::float3(-1.f);
                 return;
             }
 
-            sycl::float3 nc = sycl::normalize(camParams.C - p);
+            const sycl::float3 nc = sycl::normalize(camParams.C - p);
 
             if(orientedPointPlaneDistanceNormalizedNormal(pp + nn, pp, nc) < 0.0f)
             {
-                nn.x() = -nn.x();
-                nn.y() = -nn.y();
-                nn.z() = -nn.z();
+                nn *= -1.f;
             }
 
-            out_normal = nn;
+            out_normalRef = nn;
         });
     });
 }
 
 sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl::float2, 2>& out_optimizeDepthSimMap_dmp,
                                                     SyclDeviceMemoryPitched<float, 2>& inout_imgVariance_dmp,
-                                                    SyclDeviceMemoryPitched<float, 2>& inout_tmpOptDepthMap_dmp,
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_refineDepthSimMap_dmp,
                                                     const CameraParams& camParams,
@@ -493,7 +489,6 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
     // Accessors
     SyclDevicePitchedAccess out_optimizeDepthSimMap_acc{out_optimizeDepthSimMap_dmp};
     SyclDevicePitchedAccess inout_imgVariance_acc{inout_imgVariance_dmp};
-    SyclDevicePitchedAccess inout_tmpOptDepthMap_acc{inout_tmpOptDepthMap_dmp};
     const SyclDevicePitchedAccess in_sgmDepthPixSizeMap_acc{in_sgmDepthPixSizeMap_dmp};
     const SyclDevicePitchedAccess in_refineDepthSimMap_acc{in_refineDepthSimMap_dmp};
     const MipmapImageAccess rcMipmap_acc{rcDeviceMipmapImage};
@@ -527,17 +522,6 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
     {
         const bool firstIter = (iter==0);
 
-        // copy depths values from out_depthSimMapOptimized_dmp (initialized with SGM depth/pixSize map) to inout_tmpOptDepthMap_dmp
-        prerequisite = queue.submit([&] (sycl::handler& h) {
-            h.depends_on(prerequisite);
-
-            h.parallel_for(sycl::range(roi.width(), roi.height()), [=] (sycl::id<2> id) {
-                const sycl::uint2 rCoords = sycl::uint2(id[0], id[1]);
-
-                inout_tmpOptDepthMap_acc(rCoords) = out_optimizeDepthSimMap_acc(rCoords).x(); // depth
-            });
-        });
-
         // adjust depth/sim by using previously computed depths
         prerequisite = queue.submit([&] (sycl::handler& h) {
             h.depends_on(prerequisite);
@@ -562,7 +546,7 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
 
                 if (depthOpt > 0.0f)
                 {
-                    const sycl::float2 depthSmoothStepEnergy = getCellSmoothStepEnergy(camParams, inout_tmpOptDepthMap_acc, rCoords, roiBegin); // (smoothStep, energy)
+                    const sycl::float2 depthSmoothStepEnergy = getCellSmoothStepEnergy(camParams, out_optimizeDepthSimMap_acc, rCoords, roiBegin); // (smoothStep, energy)
                     float stepToSmoothDepth = depthSmoothStepEnergy.x();
                     stepToSmoothDepth = sycl::copysign(sycl::fmin(sycl::fabs(stepToSmoothDepth), sgmPixSize / 10.0f), stepToSmoothDepth);
                     const float depthEnergy = depthSmoothStepEnergy.y(); // max angle with neighbors

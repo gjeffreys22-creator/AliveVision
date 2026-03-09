@@ -26,9 +26,9 @@ namespace depthMap {
  * @param[in] prerequisite the event to schedule after
  */
 template<typename T>
-inline sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, T value, sycl::queue& queue, sycl::event prerequisite)
+inline sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, T value, sycl::event prerequisite)
 {
-    return queue.fill<T>(inout_volume_dmp.getBuffer(), value, inout_volume_dmp.getUnitsTotal(), prerequisite);
+    return inout_volume_dmp.getQueue().template fill<T>(inout_volume_dmp.getBuffer(), value, inout_volume_dmp.getUnitsTotal(), prerequisite);
 }
 
 /**
@@ -98,43 +98,17 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
  * @param[in] queue the queue for device execution
  * @param[in] prerequisite the event to schedule after
  */
-sycl::event sycl_volumeRefineSimilarityNormal(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
-                                              const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
-                                              const SyclDeviceMemoryPitched<sycl::float3, 2>& in_sgmNormalMap_dmp,
-                                              const CameraParams& rcParams,
-                                              const CameraParams& tcParams,
-                                              const DeviceMipmapImage& rcDeviceMipmapImage,
-                                              const DeviceMipmapImage& tcDeviceMipmapImage,
-                                              const RefineParams& refineParams,
-                                              const Range& depthRange,
-                                              const ROI& roi,
-                                              sycl::queue& queue, sycl::event prerequisite);
-
-/**
- * @brief Refine the best similarity volume for the given RC / TC (without a normal map)
- * @param[out] inout_volSim_dmp the similarity volume in device memory
- * @param[in] in_sgmDepthPixSizeMap_dmp the SGM upscaled depth/pixSize map (useful to get middle depth) in device memory
- * @param[in] in_sgmNormalMap_dmpPtr the SGM upscaled normal map in device memory
- * @param[in] rcParams the R camera parameters
- * @param[in] rcParams the R camera parameters
- * @param[in] rcDeviceMipmapImage the R mipmap image in device memory container
- * @param[in] tcDeviceMipmapImage the T mipmap image in device memory container
- * @param[in] refineParams the Refine parameters
- * @param[in] depthRange the volume depth range to compute
- * @param[in] roi the 2d region of interest
- * @param[in] queue the queue for device execution
- * @param[in] prerequisite the event to schedule after
- */
-sycl::event sycl_volumeRefineSimilarityNoNormal(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
-                                                const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
-                                                const CameraParams& rcParams,
-                                                const CameraParams& tcParams,
-                                                const DeviceMipmapImage& rcDeviceMipmapImage,
-                                                const DeviceMipmapImage& tcDeviceMipmapImage,
-                                                const RefineParams& refineParams,
-                                                const Range& depthRange,
-                                                const ROI& roi,
-                                                sycl::queue& queue, sycl::event prerequisite);
+sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
+                                        const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
+                                        const SyclDeviceMemoryPitched<sycl::float3, 2>* in_sgmNormalMap_dmp,
+                                        const CameraParams& rcParams,
+                                        const CameraParams& tcParams,
+                                        const DeviceMipmapImage& rcDeviceMipmapImage,
+                                        const DeviceMipmapImage& tcDeviceMipmapImage,
+                                        const RefineParams& refineParams,
+                                        const Range& depthRange,
+                                        const ROI& roi,
+                                        sycl::queue& queue, sycl::event prerequisite);
 
 /**
  * @brief Filter / Optimize the given similarity volume

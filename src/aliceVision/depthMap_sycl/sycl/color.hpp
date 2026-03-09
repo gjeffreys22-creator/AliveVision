@@ -100,11 +100,11 @@ inline sycl::float3 rgb2hsl(const sycl::float3& c)
 inline sycl::float3 xyz2lab(const sycl::float3& c)
 {
     // assuming whitepoint D65, XYZ=(0.95047, 1.00000, 1.08883)
-    sycl::float3 r = sycl::float3(c.x() / 0.95047f, c.y(), c.z() / 1.08883f);
+    const sycl::float3 r = c * sycl::float3(1.f / 0.95047f, 1.f, 1.f / 1.08883f);
 
-    sycl::float3 f = sycl::float3((r.x() > 216.0f / 24389.0f ? sycl::cbrt(r.x()) : (24389.0f / 27.0f * r.x() + 16.0f) / 116.0f),
-                                  (r.y() > 216.0f / 24389.0f ? sycl::cbrt(r.y()) : (24389.0f / 27.0f * r.y() + 16.0f) / 116.0f),
-                                  (r.z() > 216.0f / 24389.0f ? sycl::cbrt(r.z()) : (24389.0f / 27.0f * r.z() + 16.0f) / 116.0f));
+    sycl::float3 f = sycl::float3(r.x() > 216.0f / 24389.0f ? sycl::cbrt(r.x()) : (24389.0f / 27.0f * r.x() + 16.0f) / 116.0f,
+                                  r.y() > 216.0f / 24389.0f ? sycl::cbrt(r.y()) : (24389.0f / 27.0f * r.y() + 16.0f) / 116.0f,
+                                  r.z() > 216.0f / 24389.0f ? sycl::cbrt(r.z()) : (24389.0f / 27.0f * r.z() + 16.0f) / 116.0f);
 
     sycl::float3 out = sycl::float3(116.0f * f.y() - 16.0f, 500.0f * (f.x() - f.y()), 200.0f * (f.y() - f.z()));
 
@@ -122,7 +122,7 @@ inline sycl::float3 xyz2lab(const sycl::float3& c)
 inline float rgb2gray(const sycl::uchar4& c_char)
 {
     const sycl::float4 c = c_char.convert<float>();
-    return sycl::dot(sycl::float3(c.x(), c.y(), c.z()), sycl::float3(0.2989f, 0.5870f, 0.1140f));
+    return c.x() * 0.2989f + c.y() * 0.5870f + c.z() * 0.1140f;
 }
 
 /**

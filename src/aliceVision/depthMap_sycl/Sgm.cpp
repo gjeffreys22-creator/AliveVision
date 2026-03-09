@@ -90,40 +90,6 @@ Sgm::Sgm(const mvsUtils::MultiViewParams& mp,
     }
 }
 
-double Sgm::getDeviceMemoryConsumption() const
-{
-    size_t bytes = 0;
-
-    bytes += _depths_dmp.getBytesPadded();
-    bytes += _depthThicknessMap_dmp.getBytesPadded();
-    bytes += _depthSimMap_dmp.getBytesPadded();
-    bytes += _normalMap_dmp.getBytesPadded();
-    bytes += _volumeBestSim_dmp.getBytesPadded();
-    bytes += _volumeSecBestSim_dmp.getBytesPadded();
-    bytes += _volumeSliceAccA_dmp.getBytesPadded();
-    bytes += _volumeSliceAccB_dmp.getBytesPadded();
-    bytes += _volumeAxisAcc_dmp.getBytesPadded();
-
-    return (double(bytes) / (1024.0 * 1024.0));
-}
-
-double Sgm::getDeviceMemoryConsumptionUnpadded() const
-{
-    size_t bytes = 0;
-
-    bytes += _depths_dmp.getBytesUnpadded();
-    bytes += _depthThicknessMap_dmp.getBytesUnpadded();
-    bytes += _depthSimMap_dmp.getBytesUnpadded();
-    bytes += _normalMap_dmp.getBytesUnpadded();
-    bytes += _volumeBestSim_dmp.getBytesUnpadded();
-    bytes += _volumeSecBestSim_dmp.getBytesUnpadded();
-    bytes += _volumeSliceAccA_dmp.getBytesUnpadded();
-    bytes += _volumeSliceAccB_dmp.getBytesUnpadded();
-    bytes += _volumeAxisAcc_dmp.getBytesUnpadded();
-
-    return (double(bytes) / (1024.0 * 1024.0));
-}
-
 sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl::event prerequisite)
 {
     const IndexT viewId = _mp.getViewId(tile.rc);
@@ -184,7 +150,7 @@ sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl
 
         ALICEVISION_LOG_INFO(tile << "SGM compute normal map of view id: " << viewId << ", rc: " << tile.rc << " (" << (tile.rc + 1) << " / "
                                   << _mp.ncams << ").");
-        finished = sycl_depthSimMapComputeNormal(_normalMap_dmp, _depthSimMap_dmp, getCameraParameters(tile.rc, _sgmParams.scale, _mp), _sgmParams.stepXY, downscaledRoi, _queue, retrieveDepth);
+        finished = sycl_depthMapComputeNormal(_normalMap_dmp, _depthSimMap_dmp, getCameraParameters(tile.rc, _sgmParams.scale, _mp), _sgmParams.stepXY, downscaledRoi, _queue, retrieveDepth);
 
         // export intermediate normal map (if requested by user)
         if (_sgmParams.exportIntermediateNormalMaps)
@@ -222,8 +188,8 @@ sycl::event Sgm::computeSimilarityVolumes(const Tile& tile, const SgmDepthList& 
     const ROI downscaledRoi = downscaleROI(tile.roi, _sgmParams.scale * _sgmParams.stepXY);
 
     // initialize the two similarity volumes at 255
-    prerequisite = sycl_volumeInitialize<TSim>(_volumeBestSim_dmp, 255., _queue, prerequisite);
-    prerequisite = sycl_volumeInitialize<TSim>(_volumeSecBestSim_dmp, 255., _queue, prerequisite);
+    prerequisite = sycl_volumeInitialize<TSim>(_volumeBestSim_dmp, 255., prerequisite);
+    prerequisite = sycl_volumeInitialize<TSim>(_volumeSecBestSim_dmp, 255., prerequisite);
 
     // get device cache instance
     DeviceCache& deviceCache = DeviceCache::getInstance();

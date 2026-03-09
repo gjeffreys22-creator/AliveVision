@@ -225,7 +225,7 @@ inline sycl::float3 lineLineIntersect(float& k,
  */
 static constexpr float sigmoid(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
 {
-    return zeroVal + (endVal - zeroVal) * (1.0f / (1.0f + sycl::exp(10.f * (xval - sigMid) / sigwidth)));
+    return zeroVal + (endVal - zeroVal) * (1.0f / (1.0f + sycl::exp((xval - sigMid) / sigwidth * 10.f)));
 }
 
 /**
@@ -234,11 +234,11 @@ static constexpr float sigmoid(float zeroVal, float endVal, float sigwidth, floa
  */
 static constexpr float sigmoid2(float zeroVal, float endVal, float sigwidth, float sigMid, float xval)
 {
-    return sigmoid(zeroVal, endVal, sigwidth, xval, sigMid);
+    return zeroVal + (endVal - zeroVal) * (1.0f / (1.0f + sycl::exp((sigMid - xval) / sigwidth * 10.f)));
 }
 
 /**
- * @brief fminf with more than two values
+ * @brief fmin with more than two values
  */
 template<typename T>
 static constexpr T multi_fmin(T a, T b) { return sycl::fmin(a, b); }

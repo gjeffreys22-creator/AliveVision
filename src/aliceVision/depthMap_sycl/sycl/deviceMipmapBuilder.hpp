@@ -22,8 +22,8 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
 
     const SyclSize<2> size_h = mipmapImage.getDimensions(downscale);
     const sycl::uint2 size = sycl::uint2(size_h.x(), size_h.y());
-    //const SyclSize<2> size_prev_h = mipmapImage.getDimensions(downscale/2);
-    const sycl::uint2 size_prev = sycl::uint2(size.x(), size.y());
+    const SyclSize<2> size_prev_h = mipmapImage.getDimensions(downscale / 2);
+    const sycl::uint2 size_prev = sycl::uint2(size_prev_h.x(), size_prev_h.y());
 
     // Accessors
     const MipmapImageAccess mipmapAcc{mipmapImage};
@@ -33,7 +33,7 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
         h.depends_on(prerequisite);
 
         h.parallel_for(sycl::range<1>(size_h.x() * size_h.y()), [=](auto idx) {
-            sycl::float4 sumColor = sycl::float4(0.0f);
+            sycl::float4 sumColor{0};
             float sumFactor = 0.0f;
             const sycl::uint2 coords = sycl::uint2(idx[0] % size.x(), idx[0] / size.x());
 
@@ -50,14 +50,13 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
                     const sycl::uint2 uv = sycl::clamp(
                         ((coords * 2).convert<int>() + offset).convert<uint>(),
                         sycl::uint2(0),
-                        size_prev
-                        ); // clamp to avoid out-of-bounds
+                        size_prev - 1); // clamp to avoid out-of-bounds
 
                     // domain factor
                     const float factor = gauss(i) * gauss(j);
 
                     // current pixel color
-                    const sycl::float4 color = mipmapAcc(uv, level-1).convert<float>();
+                    const sycl::float4 color = mipmapAcc(uv, level - 1).convert<float>();
 
                     // sum color
                     sumColor += color * factor;
@@ -67,8 +66,7 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
                 }
             }
 
-            const SyclRGBA out = (sumColor / sumFactor).convert<SyclRGBA::value_type>();
-            mipmapAcc(coords, level) = out;
+            mipmapAcc(coords, level) = (sumColor / sumFactor).convert<SyclColorBaseType>();
         });
     });
 }
@@ -125,7 +123,7 @@ inline sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl:
             // RGB(0, 1) to XYZ(0, 1) to CIELAB(0, 255)
             const sycl::float3 flab = xyz2lab(rgb2xyz(sycl::float3(inPix.r(), inPix.g(), inPix.b())));
 
-            mipmapAcc(coords, level) = SyclRGBA(flab.x(), flab.y(), flab.z(), inPix.a());
+            mipmapAcc(coords, level) = sycl::float4(flab.x(), flab.y(), flab.z(), inPix.a()*255.f).convert<SyclColorBaseType>();
         });
     });
 }

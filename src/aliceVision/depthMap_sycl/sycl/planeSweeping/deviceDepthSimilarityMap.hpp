@@ -93,13 +93,13 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
  * @param[in] queue the queue for device execution
  * @param[in] prerequisite the event to depend on for queue ordering
  */
-sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 2>& out_normalMap_dmp,
-                                          const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthSimMap_dmp,
-                                          const CameraParams& camParams,
-                                          const int stepXY,
-                                          const ROI& roi,
-                                          sycl::queue& queue,
-                                          sycl::event prerequisite);
+sycl::event sycl_depthMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 2>& out_normalMap_dmp,
+                                       const SyclDeviceMemoryPitched<sycl::float2, 2>& in_depthMap_dmp,
+                                       const CameraParams& camParams,
+                                       const int stepXY,
+                                       const ROI& roi,
+                                       sycl::queue& queue,
+                                       sycl::event prerequisite);
 
 /**
  * @brief Optimize a depth/sim map with the refineFused depth/sim map and the SGM depth/pixSize map.
@@ -118,7 +118,7 @@ sycl::event sycl_depthSimMapComputeNormal(SyclDeviceMemoryPitched<sycl::float3, 
  */
 sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl::float2, 2>& out_optimizeDepthSimMap_dmp,
                                                     SyclDeviceMemoryPitched<float, 2>& inout_imgVariance_dmp,
-                                                    SyclDeviceMemoryPitched<float, 2>& inout_tmpOptDepthMap_dmp,
+                                                    //SyclDeviceMemoryPitched<float, 2>& inout_tmpOptDepthMap_dmp,
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_refineDepthSimMap_dmp,
                                                     const CameraParams& camParams,

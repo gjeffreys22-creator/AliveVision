@@ -314,40 +314,43 @@ struct sycl_stat3d
         xysum = 0.0;
         xzsum = 0.0;
         yzsum = 0.0;
-        count = 0;
+        count = 0.0;
     }
 
-    inline void update(const sycl::float3& p, const float& w)
+    inline void update(const sycl::float3& pf, const double w)
     {
-        xxsum += (double)p.x() * (double)p.x();
-        yysum += (double)p.y() * (double)p.y();
-        zzsum += (double)p.z() * (double)p.z();
-        xysum += (double)p.x() * (double)p.y();
-        xzsum += (double)p.x() * (double)p.z();
-        yzsum += (double)p.y() * (double)p.z();
-        xsum += (double)p.x();
-        ysum += (double)p.y();
-        zsum += (double)p.z();
+        const sycl::double3 p = pf.convert<double>();
+        xxsum += sycl::pown(p.x(), 2);
+        yysum += sycl::pown(p.y(), 2);
+        zzsum += sycl::pown(p.z(), 2);
+        xysum += p.x() * p.y();
+        xzsum += p.x() * p.z();
+        yzsum += p.y() * p.z();
+        xsum += p.x();
+        ysum += p.y();
+        zsum += p.z();
         count += w;
     }
 
-    inline void getEigenVectorsDesc(sycl::float3& cg, /*sycl::float3& v1, sycl::float3& v2, */sycl::float3& v3/*, float& d1, float& d2, float& d3*/)
+    inline const void getEigenVectorsDesc(sycl::float3& cg, /*sycl::float3& v1, sycl::float3& v2, */sycl::float3& v3/*, float& d1, float& d2, float& d3*/)
     {
         double V[3][3], d[3];
 
-        double xmean = xsum / count;
-        double ymean = ysum / count;
-        double zmean = zsum / count;
+        const double xmean = xsum / count;
+        const double ymean = ysum / count;
+        const double zmean = zsum / count;
 
-        V[0][0] = (xxsum - xsum * xmean - xsum * xmean + xmean * xmean * count) / (double)(count);
-        V[0][1] = (xysum - ysum * xmean - xsum * ymean + xmean * ymean * count) / (double)(count);
-        V[0][2] = (xzsum - zsum * xmean - xsum * zmean + xmean * zmean * count) / (double)(count);
-        V[1][0] = (xysum - xsum * ymean - ysum * xmean + ymean * xmean * count) / (double)(count);
-        V[1][1] = (yysum - ysum * ymean - ysum * ymean + ymean * ymean * count) / (double)(count);
-        V[1][2] = (yzsum - zsum * ymean - ysum * zmean + ymean * zmean * count) / (double)(count);
-        V[2][0] = (xzsum - xsum * zmean - zsum * xmean + zmean * xmean * count) / (double)(count);
-        V[2][1] = (yzsum - ysum * zmean - zsum * ymean + zmean * ymean * count) / (double)(count);
-        V[2][2] = (zzsum - zsum * zmean - zsum * zmean + zmean * zmean * count) / (double)(count);
+        cg = sycl::double3(xmean, ymean, zmean).convert<float>();
+
+        V[0][0] = (xxsum - xsum * xmean - xsum * xmean + xmean * xmean * count) / count;
+        V[0][1] = (xysum - ysum * xmean - xsum * ymean + xmean * ymean * count) / count;
+        V[0][2] = (xzsum - zsum * xmean - xsum * zmean + xmean * zmean * count) / count;
+        V[1][0] = (xysum - xsum * ymean - ysum * xmean + ymean * xmean * count) / count;
+        V[1][1] = (yysum - ysum * ymean - ysum * ymean + ymean * ymean * count) / count;
+        V[1][2] = (yzsum - zsum * ymean - ysum * zmean + ymean * zmean * count) / count;
+        V[2][0] = (xzsum - xsum * zmean - zsum * xmean + zmean * xmean * count) / count;
+        V[2][1] = (yzsum - ysum * zmean - zsum * ymean + zmean * ymean * count) / count;
+        V[2][2] = (zzsum - zsum * zmean - zsum * zmean + zmean * zmean * count) / count;
 
         // should be sorted
         sycl_eigen_decomposition(V, d);
@@ -358,10 +361,6 @@ struct sycl_stat3d
         */
         v3 = sycl::normalize(sycl::float3((float)V[0][0], (float)V[1][0], (float)V[2][0]));
 
-        cg.x() = (float)(xsum / count);
-        cg.y() = (float)(ysum / count);
-        cg.z() = (float)(zsum / count);
-
         /*
         d1 = (float)d[2];
         d2 = (float)d[1];
@@ -369,12 +368,9 @@ struct sycl_stat3d
         */
     }
 
-    inline bool computePlaneByPCA(sycl::float3& p, sycl::float3& n)
+    inline const bool computePlaneByPCA(sycl::float3& p, sycl::float3& n)
     {
-        if(count < 3.0)
-        {
-            return false;
-        }
+        if(count < 3.0) return false;
 
         //sycl::float3 cg, v1, v2, v3;
         //float d1, d2, d3;

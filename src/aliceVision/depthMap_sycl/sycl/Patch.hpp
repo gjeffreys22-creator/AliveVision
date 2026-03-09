@@ -25,14 +25,14 @@ struct Patch
     float d;  //< pixel size
 };
 
-inline void rotPointAroundVect(sycl::float3& out, const sycl::float3& X, const sycl::float3& vect, const int& angle)
+inline void rotPointAroundVect(sycl::float3& point, const sycl::float3& vect, const int& angle)
 {
     double ux, uy, uz, vx, vy, vz, wx, wy, wz, sa, ca, x, y, z, u, v, w;
 
-    double sizeX = sycl::length(X);
-    x = X.x() / sizeX;
-    y = X.y() / sizeX;
-    z = X.z() / sizeX;
+    const double size = sycl::length(point);
+    x = point.x() / size;
+    y = point.y() / size;
+    z = point.z() / size;
     u = vect.x();
     v = vect.y();
     w = vect.z();
@@ -53,23 +53,21 @@ inline void rotPointAroundVect(sycl::float3& out, const sycl::float3& X, const s
     y = v * (ux + vy + wz) + (y * (u * u + w * w) - v * (ux + wz)) * ca + (wx - uz) * sa;
     z = w * (ux + vy + wz) + (z * (u * u + v * v) - w * (ux + vy)) * ca + (-vx + uy) * sa;
 
-    u = sycl::sqrt(x * x + y * y + z * z);
-
-    out[0] = x;
-    out[1] = y;
-    out[2] = z;
-    out *= sizeX/u;
+    point[0] = x;
+    point[1] = y;
+    point[2] = z;
+    point = sycl::normalize(point) * size;
 }
 
 inline static constexpr void rotatePatch(Patch& ptch, const int& rx, const int& ry)
 {
     // rotate patch around x axis by angle rx
-    rotPointAroundVect(ptch.n, ptch.n, ptch.x, rx);
-    rotPointAroundVect(ptch.y, ptch.y, ptch.x, rx);
+    rotPointAroundVect(ptch.n, ptch.x, rx);
+    rotPointAroundVect(ptch.y, ptch.x, rx);
 
     // rotate new patch around y axis by angle ry
-    rotPointAroundVect(ptch.n, ptch.n, ptch.y, ry);
-    rotPointAroundVect(ptch.x, ptch.x, ptch.y, ry);
+    rotPointAroundVect(ptch.n, ptch.y, ry);
+    rotPointAroundVect(ptch.x, ptch.y, ry);
 }
 
 inline void movePatch(Patch& ptch, const int& pt)
