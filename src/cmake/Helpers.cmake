@@ -3,8 +3,8 @@
 
 # Add library function
 function(alicevision_add_library library_name)
-    set(options USE_CUDA)
-    set(options USE_SYCL)
+    set(options USE_CUDA USE_SYCL)
+
     set(singleValues "")
     set(multipleValues SOURCES PUBLIC_LINKS PRIVATE_LINKS PUBLIC_INCLUDE_DIRS PRIVATE_INCLUDE_DIRS PUBLIC_DEFINITIONS PRIVATE_DEFINITIONS RESOURCES)
 
