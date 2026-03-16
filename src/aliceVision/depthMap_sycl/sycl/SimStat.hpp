@@ -19,7 +19,7 @@ struct simStat
     float count;
     float wsum;
 
-    simStat()
+    constexpr simStat()
     {
         xsum = 0.0f;
         ysum = 0.0f;
@@ -42,21 +42,20 @@ struct simStat
         return *this;
     }
 
-    float computeSimSub(simStat& ss)
+    float computeSimSub(simStat& ss) const
     {
         // NCC
-        float avx = ss.xsum / ss.count;
-        float avy = ss.ysum / ss.count;
-        float dx = xsum - 2.0f * avx * xsum + count * avx;
-        float dy = ysum - 2.0f * avy * ysum + count * avy;
-        float d = dx * dy;
-        float u = xysum - avx * ysum - avy * xsum + count * avx * avy;
+        const float avx = ss.xsum / ss.count;
+        const float avy = ss.ysum / ss.count;
+        const float dx = xsum - 2.0f * avx * xsum + count * avx;
+        const float dy = ysum - 2.0f * avy * ysum + count * avy;
+        const float d = dx * dy;
+        const float u = xysum - avx * ysum - avy * xsum + count * avx * avy;
 
         float sim = 1.0f;
         if(sycl::fabs(d) > 0.0f)
-        {
-            sim = -(u / sycl::sqrt(d));
-        }
+            sim = - (u / sycl::sqrt(d));
+
         return sim;
     }
 
@@ -98,13 +97,13 @@ struct simStat
      * @brief Compute Normalized Cross-Correlation.
      * @return similarity value in range (-1, 0) or 1 if infinity
      */
-    float computeWSim()
+    float computeWSim() const
      {
          // NCC
 
          // without optimization
-         // const float rawSim = getVarianceXYW() / sqrtf(getVarianceXW() * getVarianceYW());
-         const float rawSim = getVarianceXYW() * sycl::half_precision::rsqrt(getVarianceXW() * getVarianceYW());
+         // const float rawSim = getVarianceXYW() / sycl::sqrt(getVarianceXW() * getVarianceYW());
+         const float rawSim = sycl::half_precision::divide(getVarianceXYW(), sycl::sqrt(getVarianceXW() * getVarianceYW()));
 
          const float sim = sycl::isfinite(rawSim) ? -rawSim : 1.0f;
          // sim = fmaxf(fminf(sim, 1.0f), -1.0f); // clamp

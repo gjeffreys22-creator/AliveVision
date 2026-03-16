@@ -39,9 +39,9 @@ inline float depthPlaneToDepth(const CameraParams& camParams,
                                const sycl::float2& pix)
 {
     const sycl::float3 planep = camParams.C + camParams.ZVect * fpPlaneDepth;
-    sycl::float3 v = sycl::normalize(M3x3mulV2(camParams.iP, pix));
-    sycl::float3 p = linePlaneIntersect(camParams.C, v, planep, camParams.ZVect);
-    return sycl::length(camParams.C - p);
+    const sycl::float3 v = sycl::normalize(M3x3mulV2(camParams.iP, pix));
+    const sycl::float3 p = linePlaneIntersect(camParams.C, v, planep, camParams.ZVect);
+    return sycl::distance(camParams.C, p);
 }
 
 sycl::event sycl_volumeAdd(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volume_dmp,
@@ -77,9 +77,9 @@ sycl::event sycl_volumeUpdateUninitializedSimilarity(const SyclDeviceMemoryPitch
         h.depends_on(prerequisite);
 
         h.parallel_for(in_volBestSim_dmp.getUnitsTotal(), [=](auto idx) {
-            TSim* inout_val = inout_v_ptr + idx;
-            if (*inout_val >= 255.f)
-                *inout_val = in_v_ptr[idx];
+            TSim& inout_val = inout_v_ptr[idx];
+            if (inout_val >= 255.f)
+                inout_val = in_v_ptr[idx];
         });
     });
 }
@@ -112,9 +112,9 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
 
     // bits we can calculate outside of the kernel
     const int stepXY = sgmParams.stepXY;
-    const float wsh = sgmParams.wsh;
-    const bool useCustomPatchPattern = sgmParams.useConsistentScale;
-    const bool useConsistentScale = sgmParams.useCustomPatchPattern;
+    const int wsh = sgmParams.wsh;
+    const bool useCustomPatchPattern = sgmParams.useCustomPatchPattern;
+    const bool useConsistentScale = sgmParams.useConsistentScale;
     const float invGammaC = (1.f / float(sgmParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(sgmParams.gammaP)); // inverted gammaP
     const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
@@ -131,7 +131,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                               id[2] + depthRange.begin);
 
             // corresponding image coordinates
-            const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
+            const sycl::float2 icoords = (sycl::uint2(v.x() + roi.x.begin, v.y() + roi.y.begin) * stepXY).convert<float>();
 
             // corresponding depth plane
             const float depthPlane = in_depths_acc(v.z());
@@ -143,7 +143,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
             // we do not need positive and filtered similarity values
             constexpr bool invertAndFilter = false;
 
-            float fsim = std::numeric_limits<float>::infinity();
+            float fsim;
 
             // compute patch similarity
             if(useCustomPatchPattern)
@@ -203,16 +203,14 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
             TSim& fsim_1st = out_volBestSim_acc(v);
             TSim& fsim_2nd = out_volSecBestSim_acc(v);
 
-            const TSim tfsim = TSim(fsim);
-
             if(fsim < fsim_1st)
             {
                 fsim_2nd = fsim_1st;
-                fsim_1st = tfsim;
+                fsim_1st = TSim(fsim);
             }
             else if(fsim < fsim_2nd)
             {
-                fsim_2nd = tfsim;
+                fsim_2nd = TSim(fsim);
             }
         });
     });
@@ -257,9 +255,9 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
     // bits we can calculate outside of the kernel
     const int volDimZ = inout_volSim_dmp.getSize().z();
     const int stepXY = refineParams.stepXY;
-    const float wsh = refineParams.wsh;
-    const bool useCustomPatchPattern = refineParams.useConsistentScale;
-    const bool useConsistentScale = refineParams.useCustomPatchPattern;
+    const int wsh = refineParams.wsh;
+    const bool useCustomPatchPattern = refineParams.useCustomPatchPattern;
+    const bool useConsistentScale = refineParams.useConsistentScale;
     const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
     const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
@@ -326,7 +324,7 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
             // we need positive and filtered similarity values
             constexpr bool invertAndFilter = true;
 
-            float fsimInvertedFiltered = std::numeric_limits<float>::infinity();
+            float fsimInvertedFiltered;
 
             // compute similarity
             if(useCustomPatchPattern)
@@ -461,7 +459,7 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
 
     const float P1 = sgmParams.p1;
     const float _P2 = sgmParams.p2Weighting;
-    const float step = sgmParams.stepXY;
+    const int step = sgmParams.stepXY;
 
     // find texture offset
     const int beginX = (axisT.x() == 0) ? roiXbegin : roiYbegin;
@@ -918,7 +916,7 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
     const int halfNbSamples = refineParams.nbSubsamples * refineParams.halfNbDepths;
     const int halfNbDepths = refineParams.halfNbDepths;
     const int samplesPerPixSize = refineParams.nbSubsamples;
-    const float twoTimesSigmaPowerTwo = float(2.0 * refineParams.sigma * refineParams.sigma);
+    const float invTwoTimesSigmaPowerTwo = 1.f / float(2.0 * refineParams.sigma * refineParams.sigma);
     const int volDimZ = in_volSim_dmp.getSize().z();
 
     // Accessors
@@ -973,7 +971,7 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
 
                     // apply gaussian
                     // see: https://www.desmos.com/calculator/ribalnoawq
-                    sampleSim += simSum * sycl::exp(-(zs - sample) * (zs - sample) / twoTimesSigmaPowerTwo);
+                    sampleSim += simSum * sycl::exp(-(zs - sample) * (zs - sample) * invTwoTimesSigmaPowerTwo);
                 }
 
                 if(sampleSim < bestSampleSim)

@@ -188,8 +188,8 @@ sycl::event Sgm::computeSimilarityVolumes(const Tile& tile, const SgmDepthList& 
     const ROI downscaledRoi = downscaleROI(tile.roi, _sgmParams.scale * _sgmParams.stepXY);
 
     // initialize the two similarity volumes at 255
-    prerequisite = sycl_volumeInitialize<TSim>(_volumeBestSim_dmp, 255., prerequisite);
-    prerequisite = sycl_volumeInitialize<TSim>(_volumeSecBestSim_dmp, 255., prerequisite);
+    prerequisite = sycl_volumeInitialize<TSim>(_volumeBestSim_dmp, 255.f, prerequisite);
+    prerequisite = sycl_volumeInitialize<TSim>(_volumeSecBestSim_dmp, 255.f, prerequisite);
 
     // get device cache instance
     DeviceCache& deviceCache = DeviceCache::getInstance();
@@ -294,7 +294,7 @@ sycl::event Sgm::retrieveBestDepth(const Tile& tile, const SgmDepthList& tileDep
     const Range depthRange(0, tileDepthList.getDepths().size());
 
     // construct R image params
-    const CameraParams rcParams = getCameraParameters(tile.rc, _sgmParams.scale, _mp);
+    const CameraParams rcParams = getCameraParameters(tile.rc, 1, _mp);
 
     sycl::event finished;
 

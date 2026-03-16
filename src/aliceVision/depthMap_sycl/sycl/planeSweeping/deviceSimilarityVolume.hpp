@@ -26,7 +26,7 @@ namespace depthMap {
  * @param[in] prerequisite the event to schedule after
  */
 template<typename T>
-inline sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, T value, sycl::event prerequisite)
+inline sycl::event sycl_volumeInitialize(SyclDeviceMemoryPitched<T, 3>& inout_volume_dmp, const T value, sycl::event prerequisite)
 {
     return inout_volume_dmp.getQueue().template fill<T>(inout_volume_dmp.getBuffer(), value, inout_volume_dmp.getUnitsTotal(), prerequisite);
 }

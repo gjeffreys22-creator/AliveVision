@@ -123,19 +123,19 @@ private:
 
 public:
     explicit MipmapImageAccess(const DeviceMipmapImage& owner) :
-        _levels(owner.getLevels()),
-        _dims(owner.getWidth(), owner.getHeight()),
-        _imgAcc(SyclDevicePitchedAccess(owner.getImage()))
+        _imgAcc(SyclDevicePitchedAccess(owner.getImage())),
+        _dims(owner.getDimensions(owner.getMinDownscale())[0], owner.getDimensions(owner.getMinDownscale())[1]),
+        _levels(owner.getLevels())
     {};
 
     inline SyclRGBA bilinear(sycl::float2 tex_coords, const unsigned int level) const {
         const LevelInfo info = getLevelInfo(level);
         tex_coords *= info.dims.convert<float>();
-        tex_coords = sycl::clamp(tex_coords, sycl::float2(0.f), (info.dims - 1).convert<float>());
+        tex_coords = sycl::clamp(tex_coords, sycl::float2(0.f), (info.dims - 1).convert<float>() - 1.e-4f);
 
         const sycl::float2 coordsf = sycl::floor(tex_coords);
         const sycl::uint2 BLc = coordsf.convert<uint>();
-        const sycl::uint2 TRc = sycl::ceil(tex_coords).convert<uint>();
+        const sycl::uint2 TRc = BLc + 1;
 
         const SyclRGBA bl = this->operator()(BLc, info);
         const SyclRGBA br = this->operator()(sycl::uint2(TRc.x(), BLc.y()), info);
@@ -155,14 +155,17 @@ public:
      * @param coords normalized xy
      * @param level level to sample
      */
-    inline const SyclRGBA trilinear(const sycl::float2& coords, const float level) const {
-        const float levelUp = sycl::floor(level);
-        const float levelDown = sycl::ceil(level);
+    inline const SyclRGBA trilinear(const sycl::float2& coords, float level) const {
+        level = sycl::clamp(level, 0.f, float(_levels - 1) - 1.e-4f);
 
-        const SyclRGBA valueUp = bilinear(coords, int(levelUp));
-        const SyclRGBA valueDown = bilinear(coords, int(levelDown));
+        const float levelf = sycl::floor(level);
+        const unsigned int levelUp = uint(levelf);
+        const unsigned int levelDown = levelUp + 1;
 
-        return sycl::mix(valueUp, valueDown, level-levelUp);
+        const SyclRGBA valueUp = bilinear(coords, levelUp);
+        const SyclRGBA valueDown = bilinear(coords, levelDown);
+
+        return sycl::mix(valueUp, valueDown, level-levelf);
     }
 
     /**
@@ -170,15 +173,15 @@ public:
      * @param coords unnormalized xy *Already scaled to particular level*
      * @param level level to sample
      */
-    inline SyclRGBA& operator()(const sycl::uint2& coords, const int level) const {
+    inline SyclRGBA& operator()(const sycl::uint2& coords, const unsigned int level) const {
         const LevelInfo info = getLevelInfo(level);
-        return _imgAcc(info.offset + getAddress<2>(info.dims, coords));
+        return this->operator()(coords, info);
     }
 
 private:
     // private members
     const SyclDevicePitchedAccess<SyclRGBA, 1> _imgAcc;                //< accessor in device memory
-    const sycl::uint2 _dims;                                           //< original image buffer size (no downscale)
+    const sycl::uint2 _dims;                                           //< original image buffer size (min downscale)
     const size_t _levels;                                              //< downscale levels
 };
 

@@ -224,10 +224,10 @@ inline void buildCustomPatchPattern(const CustomPatchPatternParams& patchParams)
             if (subpartParams.isCircle)
             {
                 const float radiusValue = subpartParams.radius;
-                const float angleDifference = (M_PI * 2.f) / subpart.nbCoordinates;
+                const float angleDifference = (M_PI * 2.f) / subpartParams.nbCoordinates;
 
                 // compute patch pattern relative coordinates
-                for (int j = 0; j < subpart.nbCoordinates; ++j)
+                for (int j = 0; j < subpartParams.nbCoordinates; ++j)
                 {
                     sycl::float2& coords = subpart.coordinates[j];
 

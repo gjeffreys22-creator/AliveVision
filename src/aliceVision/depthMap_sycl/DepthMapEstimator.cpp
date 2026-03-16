@@ -147,7 +147,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     // containers to keep track of sgm and refine objects in device memory
     std::unordered_map<uint, Sgm> sgmPerTile;
     std::unordered_map<uint, Refine> refinePerTile;
-	std::vector<uint> freeCompObj;
+    std::vector<uint> freeCompObj;
     sgmPerTile.reserve(nbTiles);
     if (_depthMapParams.useRefine) refinePerTile.reserve(nbTiles);
     freeCompObj.reserve(nbTiles);
@@ -196,8 +196,8 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
         {
             ALICEVISION_LOG_TRACE(deviceName << ": trying to dispatch tile " << tilesDispatched << " out of " << tiles.size() - 1);
             Tile& tile = tiles.at(tilesDispatched);
-            const int tileIndex = tile.rc - firstTileRc;
-            ALICEVISION_LOG_TRACE(deviceName << ": tile has index " << tileIndex << ", rc " << tile.rc << " and id " << tile.id);
+            const int tileCamera = tile.rc - firstTileRc;
+            ALICEVISION_LOG_TRACE(deviceName << ": tile of camera " << tileCamera << ", rc id " << tile.rc << " and id " << tile.id);
 
             // event for dependency ordering
             sycl::event tileProcessed{};
@@ -212,7 +212,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             }
 
             // get tile result depth/similarity map in host memory
-            SyclHostMemoryHeap<sycl::float2, 2>& tileDepthSimMap_hmh = depthSimMapTilePerCam.at(tileIndex).at(tile.id);
+            SyclHostMemoryHeap<sycl::float2, 2>& tileDepthSimMap_hmh = depthSimMapTilePerCam.at(tileCamera).at(tile.id);
 
             // check T cameras
             if (tile.sgmTCams.empty() || (_depthMapParams.useRefine && tile.refineTCams.empty()))  // no T camera found
@@ -306,7 +306,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             if (sgmDepthList.getDepths().empty())  // no depth found
             {
                 resetDepthSimMap(tileDepthSimMap_hmh);
-                depthMinMaxTilePerCam.at(tileIndex).at(tile.id) = {0.f, 0.f};
+                depthMinMaxTilePerCam.at(tileCamera).at(tile.id) = {0.f, 0.f};
                 tilesDispatched++;
                 continue;
             }
@@ -315,7 +315,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             sgmDepthList.removeTcWithNoDepth(tile);
 
             // store min/max depth
-            depthMinMaxTilePerCam.at(tileIndex).at(tile.id) = sgmDepthList.getMinMaxDepths();
+            depthMinMaxTilePerCam.at(tileCamera).at(tile.id) = sgmDepthList.getMinMaxDepths();
 
             // log debug camera / depth information
             sgmDepthList.logRcTcDepthInformation();
@@ -342,7 +342,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 sycl::event writeback = tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), refineComputed);
 
                 // set appropriate event for waiting on the tile
-                tileStatuses.at(tileIndex).at(tile.id) = writeback;
+                tileStatuses.at(tileCamera).at(tile.id) = writeback;
             }
             else
             {
@@ -350,7 +350,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 sycl::event writeback = tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), rcComputed);
 
                 // set appropriate event for waiting on the tile
-                tileStatuses.at(tileIndex).at(tile.id) = writeback;
+                tileStatuses.at(tileCamera).at(tile.id) = writeback;
             }
 
             tilesDispatched++;

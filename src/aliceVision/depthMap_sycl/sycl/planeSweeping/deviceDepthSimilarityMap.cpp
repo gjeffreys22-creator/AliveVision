@@ -173,7 +173,7 @@ sycl::event sycl_depthThicknessSmoothThickness(SyclDeviceMemoryPitched<sycl::flo
     const sycl::uint2 dims = sycl::uint2(roi.width(), roi.height());
 
     // min/max number of Refine samples in SGM thickness area
-    const float minNbRefineSamples = 2.f;
+    constexpr float minNbRefineSamples = 2.f;
     const float maxNbRefineSamples = sycl::max(sgmScaleStep / float(refineScaleStep), minNbRefineSamples);
 
     // min/max SGM thickness inflate factor
