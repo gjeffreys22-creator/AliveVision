@@ -10,7 +10,7 @@
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 /**
  * @class Device mipmap image
@@ -185,5 +185,5 @@ private:
     const size_t _levels;                                              //< downscale levels
 };
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

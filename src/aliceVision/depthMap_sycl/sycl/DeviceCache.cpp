@@ -25,7 +25,7 @@ inline static size_t hash_queue(const sycl::queue& queue) {
 }
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::queue& queue)
 {
@@ -151,5 +151,5 @@ void DeviceCache::freeMipmapImage(int camId, sycl::queue& queue)
 }
 
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

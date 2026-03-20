@@ -10,7 +10,7 @@
 #include <sycl/sycl.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 /**
  * @class IDeviceJob
@@ -35,5 +35,5 @@ class IDeviceJob
  */
 void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, int nbDevicesToUse);
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

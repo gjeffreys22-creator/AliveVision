@@ -11,7 +11,7 @@
 #include <aliceVision/depthMap_sycl/sycl/DeviceMipmapImage.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 /**
  * @class Device cache
@@ -98,5 +98,5 @@ class DeviceCache
     SingleDeviceCache& getCurrentDeviceCache(const sycl::queue& queue);
 };
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

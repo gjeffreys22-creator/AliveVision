@@ -15,7 +15,7 @@
 #define ALICEVISION_DEPTHMAP_TC_MIN_ALPHA (255.f * 0.4f) // texture range (0, 255)
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 // color Euclidean distance - porting note, replaced by sycl::distance
 
@@ -202,5 +202,5 @@ inline float CostYKfromLab(const int dx,
     return sycl::half_precision::exp(-(deltaC)); // Yoon & Kweon
 }
 
-} // namespace depthMap
+} // namespace depthMap_sycl
 } // namespace aliceVision

@@ -14,7 +14,7 @@
 #include <aliceVision/depthMap_sycl/sycl/PatchPattern.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 struct Patch
 {
@@ -736,5 +736,5 @@ inline float compNCCby3DptsYK_customPatchPattern(const CameraParams& rcDeviceCam
     return (fsim / wsum);
 }
 
-} // namespace depthMap
+} // namespace depthMap_sycl
 } // namespace aliceVision

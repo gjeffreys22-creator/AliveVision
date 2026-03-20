@@ -18,9 +18,9 @@
 #include <aliceVision/depthMap_sycl/sycl/planeSweeping/deviceSimilarityVolume.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
-    Refine::Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const RefineParams& refineParams, bool& allocationSuccess, sycl::queue& queue)
+    Refine::Refine(const mvsUtils::MultiViewParams& mp, const mvsUtils::TileParams& tileParams, const depthMapCommon::RefineParams& refineParams, bool& allocationSuccess, sycl::queue& queue)
   : _mp(mp),
     _tileParams(tileParams),
     _refineParams(refineParams),
@@ -340,5 +340,5 @@ void Refine::exportVolumeInformation(const Tile& tile, const std::string& name)
     }
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

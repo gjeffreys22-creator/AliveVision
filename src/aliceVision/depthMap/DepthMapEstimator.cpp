@@ -27,9 +27,9 @@ namespace depthMap {
 
 DepthMapEstimator::DepthMapEstimator(const mvsUtils::MultiViewParams& mp,
                                      const mvsUtils::TileParams& tileParams,
-                                     const DepthMapParams& depthMapParams,
-                                     const SgmParams& sgmParams,
-                                     const RefineParams& refineParams)
+                                     const depthMapCommon::DepthMapParams& depthMapParams,
+                                     const depthMapCommon::SgmParams& sgmParams,
+                                     const depthMapCommon::RefineParams& refineParams)
   : _mp(mp),
     _tileParams(tileParams),
     _depthMapParams(depthMapParams),

@@ -18,11 +18,11 @@
 #include <sstream>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 Sgm::Sgm(const mvsUtils::MultiViewParams& mp,
          const mvsUtils::TileParams& tileParams,
-         const SgmParams& sgmParams,
+         const depthMapCommon::SgmParams& sgmParams,
          bool computeDepthSimMap,
          bool computeNormalMap,
          bool& allocationSuccess,
@@ -165,7 +165,7 @@ sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl
     return finished;
 }
 
-sycl::event Sgm::smoothThicknessMap(const Tile& tile, const RefineParams& refineParams, sycl::event prerequisite)
+sycl::event Sgm::smoothThicknessMap(const Tile& tile, const depthMapCommon::RefineParams& refineParams, sycl::event prerequisite)
 {
     ALICEVISION_LOG_INFO(tile << "SGM Smooth thickness map.");
 
@@ -401,5 +401,5 @@ void Sgm::exportVolumeInformation(const Tile& tile,
     }
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

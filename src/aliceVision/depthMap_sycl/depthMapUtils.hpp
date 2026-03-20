@@ -17,7 +17,7 @@
 #include <string>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 /**
  * @brief Copy an image from device memory to host memory and write on disk.
@@ -212,5 +212,5 @@ void exportDepthSimMapTilePatternObj(int rc,
                                      const std::vector<ROI>& tileRoiList,
                                      const std::vector<std::pair<float, float>>& tileMinMaxDepthsList);
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

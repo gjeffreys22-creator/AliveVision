@@ -21,7 +21,7 @@
 namespace fs = std::filesystem;
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 NormalMapEstimator::NormalMapEstimator(const mvsUtils::MultiViewParams& mp)
   : _mp(mp)
@@ -94,5 +94,5 @@ void NormalMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cam
     }
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

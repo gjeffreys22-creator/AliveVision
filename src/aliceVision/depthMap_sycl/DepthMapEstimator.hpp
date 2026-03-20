@@ -9,16 +9,16 @@
 #include <aliceVision/mvsUtils/MultiViewParams.hpp>
 #include <aliceVision/mvsUtils/TileParams.hpp>
 #include <aliceVision/mvsUtils/fileIO.hpp>
-#include <aliceVision/depthMap_sycl/DepthMapParams.hpp>
-#include <aliceVision/depthMap_sycl/SgmParams.hpp>
-#include <aliceVision/depthMap_sycl/RefineParams.hpp>
+#include <aliceVision/depthMapCommon/DepthMapParams.hpp>
+#include <aliceVision/depthMapCommon/SgmParams.hpp>
+#include <aliceVision/depthMapCommon/RefineParams.hpp>
 #include <aliceVision/depthMap_sycl/computeOnMultiDevices.hpp>
 #include <aliceVision/depthMap_sycl/Tile.hpp>
 
 #include <vector>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 /**
  * @class Depth Map Estimator
@@ -38,9 +38,9 @@ class DepthMapEstimator : public IDeviceJob
      */
     DepthMapEstimator(const mvsUtils::MultiViewParams& mp,
                       const mvsUtils::TileParams& tileParams,
-                      const DepthMapParams& depthMapParams,
-                      const SgmParams& sgmParams,
-                      const RefineParams& refineParams);
+                      const depthMapCommon::DepthMapParams& depthMapParams,
+                      const depthMapCommon::SgmParams& sgmParams,
+                      const depthMapCommon::RefineParams& refineParams);
 
     // no copy constructor
     DepthMapEstimator(DepthMapEstimator const&) = delete;
@@ -72,12 +72,12 @@ class DepthMapEstimator : public IDeviceJob
 
     const mvsUtils::MultiViewParams& _mp;                       //< multi-view parameters
     const mvsUtils::TileParams& _tileParams;                    //< tiling parameters
-    const DepthMapParams& _depthMapParams;                      //< depth map estimation parameters
-    const SgmParams& _sgmParams;                                //< parameters of Sgm process
-    const RefineParams& _refineParams;                          //< parameters of Refine process
+    const depthMapCommon::DepthMapParams& _depthMapParams;                      //< depth map estimation parameters
+    const depthMapCommon::SgmParams& _sgmParams;                                //< parameters of Sgm process
+    const depthMapCommon::RefineParams& _refineParams;                          //< parameters of Refine process
     std::vector<ROI> _tileRoiList;                              //< depth maps region-of-interest list
     mvsUtils::ImagesCache<image::Image<image::RGBAfColor>> _ic; //< host cache for loading images
 };
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

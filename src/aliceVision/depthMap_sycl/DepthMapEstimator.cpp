@@ -12,7 +12,7 @@
 #include <aliceVision/mvsUtils/mapIO.hpp>
 #include <aliceVision/mvsUtils/MultiViewParams.hpp>
 #include <aliceVision/depthMap_sycl/depthMapUtils.hpp>
-#include <aliceVision/depthMap_sycl/DepthMapParams.hpp>
+#include <aliceVision/depthMapCommon/DepthMapParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmDepthList.hpp>
 #include <aliceVision/depthMap_sycl/Sgm.hpp>
 #include <aliceVision/depthMap_sycl/Refine.hpp>
@@ -20,13 +20,13 @@
 #include <aliceVision/depthMap_sycl/sycl/PatchPattern.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 DepthMapEstimator::DepthMapEstimator(const mvsUtils::MultiViewParams& mp,
                                      const mvsUtils::TileParams& tileParams,
-                                     const DepthMapParams& depthMapParams,
-                                     const SgmParams& sgmParams,
-                                     const RefineParams& refineParams)
+                                     const depthMapCommon::DepthMapParams& depthMapParams,
+                                     const depthMapCommon::SgmParams& sgmParams,
+                                     const depthMapCommon::RefineParams& refineParams)
   : _mp(mp),
     _tileParams(tileParams),
     _depthMapParams(depthMapParams),
@@ -469,5 +469,5 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     DeviceCache::getInstance().clear(queue);
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

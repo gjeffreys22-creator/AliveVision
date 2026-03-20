@@ -18,7 +18,7 @@
 #include <assimp/scene.h>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 void copyFloat2Map(image::Image<float>& out_mapX,
                    image::Image<float>& out_mapY,
@@ -474,5 +474,5 @@ void exportDepthSimMapTilePatternObj(int rc,
     ALICEVISION_LOG_INFO("Save debug tiles pattern obj (rc: " << rc << ", view id: " << mp.getViewId(rc) << ") done.");
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

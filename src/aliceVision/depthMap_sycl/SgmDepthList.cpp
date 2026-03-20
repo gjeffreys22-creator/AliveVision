@@ -20,7 +20,7 @@
 #include <boost/accumulators/statistics.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 int indexOfNearestSorted(const std::vector<float>& in_vector, const float value)
 {
@@ -39,7 +39,7 @@ int indexOfNearestSorted(const std::vector<float>& in_vector, const float value)
     return std::distance(in_vector.begin(), it);
 }
 
-SgmDepthList::SgmDepthList(const mvsUtils::MultiViewParams& mp, const SgmParams& sgmParams, const Tile& tile)
+SgmDepthList::SgmDepthList(const mvsUtils::MultiViewParams& mp, const depthMapCommon::SgmParams& sgmParams, const Tile& tile)
   : _mp(mp),
     _sgmParams(sgmParams),
     _tile(tile)
@@ -696,5 +696,5 @@ void SgmDepthList::exportTxtFiles(const std::vector<std::vector<float>>& dephtsP
     }
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

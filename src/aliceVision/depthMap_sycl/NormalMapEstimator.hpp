@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 /**
  * @brief Normal Map Estimator
@@ -50,5 +50,5 @@ class NormalMapEstimator : public IDeviceJob
     const mvsUtils::MultiViewParams& _mp;  //< multi-view parameters
 };
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

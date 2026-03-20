@@ -7,7 +7,7 @@
 #pragma once
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 // Symmetric Householder reductio3 to tridiago3al form.
 
@@ -384,5 +384,5 @@ struct sycl_stat3d
     }
 };
 
-} // namespace depthMap
+} // namespace depthMap_sycl
 } // namespace aliceVision

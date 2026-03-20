@@ -14,7 +14,7 @@
 #include <aliceVision/depthMap_sycl/sycl/buffer.hpp>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 float DeviceMipmapImage::getLevel(unsigned int downscale) const
 {
@@ -81,5 +81,5 @@ DeviceMipmapImage::DeviceMipmapImage(const SyclDeviceMemoryPitched<sycl::float4,
     sync.wait();
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

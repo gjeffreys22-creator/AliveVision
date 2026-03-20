@@ -20,7 +20,7 @@ inline float orientedPointPlaneDistanceNormalizedNormal(const sycl::float3& poin
 }
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 inline sycl::float2 getCellSmoothStepEnergy(const CameraParams& rcDeviceCamParams,
                                             const SyclDevicePitchedAccess<sycl::float2, 2>& in_depth_acc,
@@ -162,8 +162,8 @@ sycl::event sycl_normalMapUpscale(SyclDeviceMemoryPitched<sycl::float3, 2>& out_
 }
 
 sycl::event sycl_depthThicknessSmoothThickness(SyclDeviceMemoryPitched<sycl::float2, 2>& inout_depthThicknessMap_dmp,
-                                               const SgmParams& sgmParams,
-                                               const RefineParams& refineParams,
+                                               const depthMapCommon::SgmParams& sgmParams,
+                                               const depthMapCommon::RefineParams& refineParams,
                                                const ROI& roi,
                                                sycl::queue& queue, sycl::event prerequisite)
 {
@@ -244,7 +244,7 @@ sycl::event sycl_computeSgmUpscaledDepthPixSizeMap(SyclDeviceMemoryPitched<sycl:
                                                    const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthThicknessMap_dmp,
                                                    const CameraParams& camParams,
                                                    const DeviceMipmapImage& rcDeviceMipmapImage,
-                                                   const RefineParams& refineParams,
+                                                   const depthMapCommon::RefineParams& refineParams,
                                                    const ROI& roi,
                                                    sycl::queue& queue, sycl::event prerequisite)
 {
@@ -468,7 +468,7 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
                                                     const SyclDeviceMemoryPitched<sycl::float2, 2>& in_refineDepthSimMap_dmp,
                                                     const CameraParams& camParams,
                                                     const DeviceMipmapImage& rcDeviceMipmapImage,
-                                                    const RefineParams& refineParams,
+                                                    const depthMapCommon::RefineParams& refineParams,
                                                     const ROI& roi,
                                                     sycl::queue& queue, sycl::event prerequisite)
 {
@@ -594,5 +594,5 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
     return prerequisite;
 }
 
-} // namespace depthMap
+} // namespace depthMap_sycl
 } // namespace aliceVision

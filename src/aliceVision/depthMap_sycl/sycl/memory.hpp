@@ -26,7 +26,7 @@
 #include <cstring>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 #ifdef ALICEVISION_DEPTHMAP_TEXTURE_USE_UCHAR
 using SyclColorBaseType = unsigned char;
@@ -870,5 +870,5 @@ inline void SyclHostMemoryHeap<sycl::float3, 2>::copyTo(image::Image<image::RGBf
     }
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

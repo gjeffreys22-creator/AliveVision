@@ -7,7 +7,7 @@
 #pragma once
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 struct simStat
 {
@@ -160,5 +160,5 @@ struct simStat
     }
 };
 
-} // namespace depthMap
+} // namespace depthMap_sycl
 } // namespace aliceVision

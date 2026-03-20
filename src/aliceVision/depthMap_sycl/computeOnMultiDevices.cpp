@@ -25,7 +25,7 @@ static auto async_handler_object = [] (sycl::exception_list exceptions) {
 };
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, int nbDevicesToUse)
 {
@@ -130,5 +130,5 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
     }
 }
 
-}  // namespace depthMap
+}  // namespace depthMap_sycl
 }  // namespace aliceVision

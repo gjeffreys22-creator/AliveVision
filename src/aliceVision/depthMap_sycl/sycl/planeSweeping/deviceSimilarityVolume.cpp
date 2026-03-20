@@ -13,7 +13,7 @@
 #include <map>
 
 namespace aliceVision {
-namespace depthMap {
+namespace depthMap_sycl {
 
 inline void move3DPointByRcPixSize(sycl::float3& p,
                                    const CameraParams& rcParams,
@@ -91,7 +91,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                          const CameraParams& tcParams,
                                          const DeviceMipmapImage& rcDeviceMipmapImage,
                                          const DeviceMipmapImage& tcDeviceMipmapImage,
-                                         const SgmParams& sgmParams,
+                                         const depthMapCommon::SgmParams& sgmParams,
                                          const Range& depthRange,
                                          const ROI& roi,
                                          sycl::queue& queue, sycl::event prerequisite)
@@ -223,7 +223,7 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
                                         const CameraParams& tcParams,
                                         const DeviceMipmapImage& rcDeviceMipmapImage,
                                         const DeviceMipmapImage& tcDeviceMipmapImage,
-                                        const RefineParams& refineParams,
+                                        const depthMapCommon::RefineParams& refineParams,
                                         const Range& depthRange,
                                         const ROI& roi,
                                         sycl::queue& queue, sycl::event prerequisite)
@@ -435,7 +435,7 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                                      const SyclSize<2>& rcLevelDim_h,
                                      const float rcMipmapLevel,
                                      const SyclSize<3>& axisT_S,
-                                     const SgmParams& sgmParams,
+                                     const depthMapCommon::SgmParams& sgmParams,
                                      const int lastDepthIndex,
                                      const int filteringIndex,
                                      const bool invY,
@@ -619,7 +619,7 @@ sycl::event sycl_volumeOptimize(SyclDeviceMemoryPitched<TSim, 3>& out_volSimFilt
                                 SyclDeviceMemoryPitched<TSimAcc, 1>& inout_volAxisAcc_dmp,
                                 const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
                                 const DeviceMipmapImage& rcDeviceMipmapImage,
-                                const SgmParams& sgmParams,
+                                const depthMapCommon::SgmParams& sgmParams,
                                 const int lastDepthIndex,
                                 const ROI& roi,
                                 sycl::queue& queue, sycl::event prerequisite)
@@ -670,7 +670,7 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
                                                const SyclDeviceMemoryPitched<float, 1>& in_depths_dmp,
                                                const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
                                                const CameraParams& rcParams,
-                                               const SgmParams& sgmParams,
+                                               const depthMapCommon::SgmParams& sgmParams,
                                                const Range& depthRange,
                                                const ROI& roi,
                                                sycl::queue& queue, sycl::event prerequisite)
@@ -796,7 +796,7 @@ sycl::event sycl_volumeRetrieveBestDepthNoSim(SyclDeviceMemoryPitched<sycl::floa
                                               const SyclDeviceMemoryPitched<float, 1>& in_depths_dmp,
                                               const SyclDeviceMemoryPitched<TSim, 3>& in_volSim_dmp,
                                               const CameraParams& rcParams,
-                                              const SgmParams& sgmParams,
+                                              const depthMapCommon::SgmParams& sgmParams,
                                               const Range& depthRange,
                                               const ROI& roi,
                                               sycl::queue& queue, sycl::event prerequisite)
@@ -908,7 +908,7 @@ sycl::event sycl_volumeRetrieveBestDepthNoSim(SyclDeviceMemoryPitched<sycl::floa
 sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>& out_refineDepthSimMap_dmp,
                                        const SyclDeviceMemoryPitched<sycl::float2, 2>& in_sgmDepthPixSizeMap_dmp,
                                        const SyclDeviceMemoryPitched<TSimRefine, 3>& in_volSim_dmp,
-                                       const RefineParams& refineParams,
+                                       const depthMapCommon::RefineParams& refineParams,
                                        const ROI& roi,
                                        sycl::queue& queue, sycl::event prerequisite)
 {
@@ -998,5 +998,5 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
     });
 }
 
-} // namespace depthMap
+} // namespace depthMap_sycl
 } // namespace aliceVision
