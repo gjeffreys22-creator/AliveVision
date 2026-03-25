@@ -656,7 +656,8 @@ sycl::event sycl_volumeOptimize(SyclDeviceMemoryPitched<TSim, 3>& out_volSimFilt
         {'Y', {0, 1, 2}}, // XYZ
     };
 
-    for(char axis : sgmParams.filteringAxes)
+    constexpr char filteringAxes[2] = {'Y', 'X'};
+    for(char axis : filteringAxes)
     {
         const SyclSize<3>& axisT = mapAxes.at(axis);
         updateAggrVolume(axisT, false); // without transpose
