@@ -23,6 +23,10 @@
 %ignore aliceVision::sfmData::Landmark::_X;
 %ignore aliceVision::sfmData::Landmark::_pointFetcher;
 
+// Ignore getObservations() which returns stl::flat_map (not natively supported by SWIG).
+// A compatible replacement returning MapObservations (std::map) is provided via %extend below.
+%ignore aliceVision::sfmData::Landmark::getObservations;
+
 //Add new swig only C++ code
 %extend aliceVision::sfmData::Landmark {
 
@@ -44,6 +48,12 @@
         color.g() = value.y();
         color.b() = value.z();
         $self->setRgb(color);
+    }
+
+    // Return observations as a std::map (MapObservations) so that SWIG can expose
+    // a fully iterable Python dict-like object.
+    aliceVision::sfmData::MapObservations getObservations() const {
+        return $self->getMapObservations();
     }
     
     // If the user asks for the rgb property
