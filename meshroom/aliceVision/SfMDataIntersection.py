@@ -1,4 +1,4 @@
-__version__ = "1.0"
+__version__ = "2.0"
 
 from meshroom.core import desc
 from meshroom.core.utils import VERBOSE_LEVEL
@@ -6,31 +6,38 @@ from meshroom.core.utils import VERBOSE_LEVEL
 
 class SfMDataIntersection(desc.AVCommandLineNode):
     commandLine = "aliceVision_sfmDataIntersection {allParams}"
-    size = desc.DynamicNodeSize("input1")
+    size = desc.DynamicNodeSize("input")
 
     category = "Utils"
     documentation = """
-Filters the 3D landmarks of two SfMData files to keep only the ones that have
-observations from both sets of cameras (one set per input SfMData).
+Filters the 3D landmarks of a SfMData file to keep only the ones that have
+observations from both camera group A and camera group B.
 
-The output SfMData contains all cameras from both inputs, but only the landmarks
-that are observed by at least one camera from each input.
+The main input SfMData provides all the content (views, poses, intrinsics, landmarks).
+InputA and InputB each define a subset of cameras (by their view IDs) that must both
+be represented in the observations of a landmark for it to be retained.
 
-This is typically used after a merge (e.g. SfMMerge) to extract the landmarks
-that are shared between two independently reconstructed camera groups.
+This is typically used after a merge (e.g. SfMMerge) to extract only the landmarks
+that are co-observed by cameras from two distinct acquisition groups.
 """
 
     inputs = [
         desc.File(
-            name="input1",
-            label="Input SfMData 1",
-            description="First SfMData file.",
+            name="input",
+            label="Input SfMData",
+            description="Main SfMData file providing all views, poses, intrinsics and landmarks.",
             value="",
         ),
         desc.File(
-            name="input2",
-            label="Input SfMData 2",
-            description="Second SfMData file.",
+            name="inputA",
+            label="Input SfMData A",
+            description="SfMData file whose view IDs define camera group A.",
+            value="",
+        ),
+        desc.File(
+            name="inputB",
+            label="Input SfMData B",
+            description="SfMData file whose view IDs define camera group B.",
             value="",
         ),
         desc.ChoiceParam(
@@ -46,7 +53,7 @@ that are shared between two independently reconstructed camera groups.
         desc.File(
             name="output",
             label="SfMData",
-            description="Path to the output SfMData file containing the intersection landmarks.",
+            description="Path to the output SfMData file containing only intersection landmarks.",
             value="{nodeCacheFolder}/sfmData.abc",
         ),
     ]
