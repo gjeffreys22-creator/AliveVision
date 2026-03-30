@@ -451,6 +451,7 @@ int aliceVision_main(int argc, char* argv[])
         {
             depthMap::DepthMapEstimator depthMapEstimator(mp, tileParams, depthMapParams, sgmParams, refineParams);
             depthMap::computeOnMultiGPUs(cams, depthMapEstimator, nbGPUs);
+            break;
         }
 #endif
 #if ALICEVISION_IS_DEFINED(ALICEVISION_DEPTHMAP_BACKEND_SYCL)
@@ -458,10 +459,11 @@ int aliceVision_main(int argc, char* argv[])
         {
             depthMap_sycl::DepthMapEstimator depthMapEstimator(mp, tileParams, depthMapParams, sgmParams, refineParams);
             depthMap_sycl::computeOnMultiDevices(cams, depthMapEstimator, nbGPUs);
+            break;
         }
 #endif
         default:
-            ALICEVISION_LOG_ERROR("Invalid/unsupported backend selected for computation");
+            ALICEVISION_THROW_ERROR("Invalid/unsupported backend selected for computation");
     }
 
     ALICEVISION_COMMANDLINE_END
