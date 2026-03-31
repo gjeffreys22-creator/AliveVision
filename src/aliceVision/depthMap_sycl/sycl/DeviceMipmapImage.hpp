@@ -123,9 +123,8 @@ private:
 
 public:
     explicit MipmapImageAccess(const DeviceMipmapImage& owner) :
-        _imgAcc(SyclDevicePitchedAccess(owner.getImage())),
         _dims(owner.getDimensions(owner.getMinDownscale())[0], owner.getDimensions(owner.getMinDownscale())[1]),
-        _levels(owner.getLevels())
+        _imgAcc(SyclDevicePitchedAccess(owner.getImage()))
     {};
 
     inline SyclRGBA bilinear(sycl::float2 tex_coords, const unsigned int level) const {
@@ -153,10 +152,9 @@ public:
     /**
      * @brief Perform trilinear filtering between two levels
      * @param coords normalized xy
-     * @param level level to sample
+     * @param level level to sample. UB if larger than max allowable level
      */
     inline const SyclRGBA trilinear(const sycl::float2& coords, float level) const {
-        level = sycl::clamp(level, 0.f, float(_levels - 1) - 1.e-4f);
 
         const float levelf = sycl::floor(level);
         const unsigned int levelUp = uint(levelf);
@@ -180,9 +178,8 @@ public:
 
 private:
     // private members
-    const SyclDevicePitchedAccess<SyclRGBA, 1> _imgAcc;                //< accessor in device memory
     const sycl::uint2 _dims;                                           //< original image buffer size (min downscale)
-    const size_t _levels;                                              //< downscale levels
+    const SyclDevicePitchedAccess<SyclRGBA, 1> _imgAcc;                //< accessor in device memory
 };
 
 }  // namespace depthMap_sycl
