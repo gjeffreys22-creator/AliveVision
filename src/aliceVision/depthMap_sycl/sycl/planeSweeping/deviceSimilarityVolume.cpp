@@ -113,41 +113,41 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
     // bits we can calculate outside of the kernel
     const int stepXY = sgmParams.stepXY;
     const int wsh = sgmParams.wsh;
-    const bool useCustomPatchPattern = sgmParams.useCustomPatchPattern;
     const bool useConsistentScale = sgmParams.useConsistentScale;
     const float invGammaC = (1.f / float(sgmParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(sgmParams.gammaP)); // inverted gammaP
-    const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
     // kernel launch
-    return queue.submit([&](sycl::handler& h) {
-        h.depends_on(prerequisite);
+    if(sgmParams.useCustomPatchPattern)
+    {
+        const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
-        h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+        return queue.submit([&](sycl::handler& h) {
+            h.depends_on(prerequisite);
 
-            // corresponding volume coordinates
-            const sycl::uint3 v = sycl::uint3(id[0],
-                                              id[1],
-                                              id[2] + depthRange.begin);
+            h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
 
-            // corresponding image coordinates
-            const sycl::float2 icoords = (sycl::uint2(v.x() + roi.x.begin, v.y() + roi.y.begin) * stepXY).convert<float>();
+                // corresponding volume coordinates
+                const sycl::uint3 v = sycl::uint3(id[0],
+                                                  id[1],
+                                                  id[2] + depthRange.begin);
 
-            // corresponding depth plane
-            const float depthPlane = in_depths_acc(v.z());
+                // corresponding image coordinates
+                const sycl::float2 icoords = (sycl::uint2(v.x() + roi.x.begin, v.y() + roi.y.begin) * stepXY).convert<float>();
 
-            // compute patch
-            Patch patch;
-            volume_computePatch(patch, rcParams, tcParams, depthPlane, icoords);
+                // corresponding depth plane
+                const float depthPlane = in_depths_acc(v.z());
 
-            // we do not need positive and filtered similarity values
-            constexpr bool invertAndFilter = false;
+                // compute patch
+                Patch patch;
+                volume_computePatch(patch, rcParams, tcParams, depthPlane, icoords);
 
-            float fsim;
+                // we do not need positive and filtered similarity values
+                constexpr bool invertAndFilter = false;
 
-            // compute patch similarity
-            if(useCustomPatchPattern)
-            {
+                float fsim;
+
+                // compute patch similarity
                 fsim = compNCCby3DptsYK_customPatchPattern<invertAndFilter>(rcParams,
                                                                             tcParams,
                                                                             rcDeviceMipmapAcc,
@@ -160,9 +160,74 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                                                             useConsistentScale,
                                                                             patch,
                                                                             patchPattern);
-            }
-            else
-            {
+
+                if(fsim == std::numeric_limits<float>::infinity()) // invalid similarity
+                {
+                    fsim = 255.0f; // 255 is the invalid similarity value
+                }
+                else // valid similarity
+                {
+                    // remap similarity value
+                    constexpr const float fminVal = -1.0f;
+                    constexpr const float fmaxVal = 1.0f;
+                    constexpr const float fmultiplier = 1.0f / (fmaxVal - fminVal);
+
+                    fsim = (fsim - fminVal) * fmultiplier;
+
+#ifdef TSIM_USE_FLOAT
+                    // no clamp
+#else
+                    fsim = sycl::clamp(fsim, 0.f, 1.f);
+#endif
+                    // convert from (0, 1) to (0, 254)
+                    // needed to store in the volume in uchar
+                    // 255 is reserved for the similarity initialization, i.e. undefined values
+                    fsim *= 254.0f;
+                }
+
+                TSim& fsim_1st = out_volBestSim_acc(v);
+                TSim& fsim_2nd = out_volSecBestSim_acc(v);
+
+                if(fsim < fsim_1st)
+                {
+                    fsim_2nd = fsim_1st;
+                    fsim_1st = TSim(fsim);
+                }
+                else if(fsim < fsim_2nd)
+                {
+                    fsim_2nd = TSim(fsim);
+                }
+            });
+        });
+    }
+    else
+    {
+        return queue.submit([&](sycl::handler& h) {
+            h.depends_on(prerequisite);
+
+            h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+
+                // corresponding volume coordinates
+                const sycl::uint3 v = sycl::uint3(id[0],
+                                                  id[1],
+                                                  id[2] + depthRange.begin);
+
+                // corresponding image coordinates
+                const sycl::float2 icoords = (sycl::uint2(v.x() + roi.x.begin, v.y() + roi.y.begin) * stepXY).convert<float>();
+
+                // corresponding depth plane
+                const float depthPlane = in_depths_acc(v.z());
+
+                // compute patch
+                Patch patch;
+                volume_computePatch(patch, rcParams, tcParams, depthPlane, icoords);
+
+                // we do not need positive and filtered similarity values
+                constexpr bool invertAndFilter = false;
+
+                float fsim;
+
+                // compute patch similarity
                 fsim = compNCCby3DptsYK<invertAndFilter>(rcParams,
                                                          tcParams,
                                                          rcDeviceMipmapAcc,
@@ -175,45 +240,46 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                                                          invGammaP,
                                                          useConsistentScale,
                                                          patch);
-            }
-            if(fsim == std::numeric_limits<float>::infinity()) // invalid similarity
-            {
-                fsim = 255.0f; // 255 is the invalid similarity value
-            }
-            else // valid similarity
-            {
-                // remap similarity value
-                constexpr const float fminVal = -1.0f;
-                constexpr const float fmaxVal = 1.0f;
-                constexpr const float fmultiplier = 1.0f / (fmaxVal - fminVal);
 
-                fsim = (fsim - fminVal) * fmultiplier;
+                if(fsim == std::numeric_limits<float>::infinity()) // invalid similarity
+                {
+                    fsim = 255.0f; // 255 is the invalid similarity value
+                }
+                else // valid similarity
+                {
+                    // remap similarity value
+                    constexpr const float fminVal = -1.0f;
+                    constexpr const float fmaxVal = 1.0f;
+                    constexpr const float fmultiplier = 1.0f / (fmaxVal - fminVal);
+
+                    fsim = (fsim - fminVal) * fmultiplier;
 
 #ifdef TSIM_USE_FLOAT
-                // no clamp
+                    // no clamp
 #else
-                fsim = sycl::clamp(fsim, 0.f, 1.f);
+                    fsim = sycl::clamp(fsim, 0.f, 1.f);
 #endif
-                // convert from (0, 1) to (0, 254)
-                // needed to store in the volume in uchar
-                // 255 is reserved for the similarity initialization, i.e. undefined values
-                fsim *= 254.0f;
-            }
+                    // convert from (0, 1) to (0, 254)
+                    // needed to store in the volume in uchar
+                    // 255 is reserved for the similarity initialization, i.e. undefined values
+                    fsim *= 254.0f;
+                }
 
-            TSim& fsim_1st = out_volBestSim_acc(v);
-            TSim& fsim_2nd = out_volSecBestSim_acc(v);
+                TSim& fsim_1st = out_volBestSim_acc(v);
+                TSim& fsim_2nd = out_volSecBestSim_acc(v);
 
-            if(fsim < fsim_1st)
-            {
-                fsim_2nd = fsim_1st;
-                fsim_1st = TSim(fsim);
-            }
-            else if(fsim < fsim_2nd)
-            {
-                fsim_2nd = TSim(fsim);
-            }
+                if(fsim < fsim_1st)
+                {
+                    fsim_2nd = fsim_1st;
+                    fsim_1st = TSim(fsim);
+                }
+                else if(fsim < fsim_2nd)
+                {
+                    fsim_2nd = TSim(fsim);
+                }
+            });
         });
-    });
+    }
 }
 
 sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& inout_volSim_dmp,
@@ -256,79 +322,79 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
     const int volDimZ = inout_volSim_dmp.getSize().z();
     const int stepXY = refineParams.stepXY;
     const int wsh = refineParams.wsh;
-    const bool useCustomPatchPattern = refineParams.useCustomPatchPattern;
     const bool useConsistentScale = refineParams.useConsistentScale;
     const float invGammaC = (1.f / float(refineParams.gammaC)); // inverted gammaC
     const float invGammaP = (1.f / float(refineParams.gammaP)); // inverted gammaP
-    const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
     // kernel launch
-    return queue.submit([&](sycl::handler& h) {
-        h.depends_on(prerequisite);
+    if(refineParams.useCustomPatchPattern)
+    {
+        const PatchPattern& patchPattern = PatchPattern::getGlobalPatchPattern();
 
-        h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
-            // corresponding volume coordinates
-            const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
+        return queue.submit([&](sycl::handler& h) {
+            h.depends_on(prerequisite);
 
-            // corresponding image coordinates
-            const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
+            h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+                // corresponding volume coordinates
+                const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
 
-            // corresponding input sgm depth/pixSize (middle depth)
-            const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
+                // corresponding image coordinates
+                const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
 
-            // sgm depth (middle depth) invalid or masked
-            if(in_sgmDepthPixSize.x() <= 0.0f)
-                return;
+                // corresponding input sgm depth/pixSize (middle depth)
+                const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
 
-            // initialize rc 3d point at sgm depth (middle depth)
-            sycl::float3 p = get3DPointForPixelAndDepthFromRC(rcParams, icoords, in_sgmDepthPixSize.x());
+                // sgm depth (middle depth) invalid or masked
+                if(in_sgmDepthPixSize.x() <= 0.0f)
+                    return;
 
-            // compute relative depth index offset from z center
-            const int relativeDepthIndexOffset = v.z() - ((volDimZ - 1) / 2);
+                // initialize rc 3d point at sgm depth (middle depth)
+                sycl::float3 p = get3DPointForPixelAndDepthFromRC(rcParams, icoords, in_sgmDepthPixSize.x());
 
-            if(relativeDepthIndexOffset != 0)
-            {
-                // not z center
-                // move rc 3d point by relative depth index offset * sgm pixSize
-                const float pixSizeOffset = relativeDepthIndexOffset * in_sgmDepthPixSize.y(); // input sgm pixSize
-                move3DPointByRcPixSize(p, rcParams, pixSizeOffset);
-            }
+                // compute relative depth index offset from z center
+                const int relativeDepthIndexOffset = v.z() - ((volDimZ - 1) / 2);
 
-            // compute patch
-            Patch patch;
-            patch.p = p;
-            patch.d = computePixSize(rcParams, p);
+                if(relativeDepthIndexOffset != 0)
+                {
+                    // not z center
+                    // move rc 3d point by relative depth index offset * sgm pixSize
+                    const float pixSizeOffset = relativeDepthIndexOffset * in_sgmDepthPixSize.y(); // input sgm pixSize
+                    move3DPointByRcPixSize(p, rcParams, pixSizeOffset);
+                }
 
-            // computeRotCSEpip
-            {
-                // vector from the reference camera to the 3d point
-                sycl::float3 v1 = sycl::normalize(rcParams.C - patch.p);
-                // vector from the target camera to the 3d point
-                sycl::float3 v2 = sycl::normalize(tcParams.C - patch.p);
+                // compute patch
+                Patch patch;
+                patch.p = p;
+                patch.d = computePixSize(rcParams, p);
 
-                // y has to be orthogonal to the epipolar plane
-                // n has to be on the epipolar plane
-                // x has to be on the epipolar plane
+                // computeRotCSEpip
+                {
+                    // vector from the reference camera to the 3d point
+                    sycl::float3 v1 = sycl::normalize(rcParams.C - patch.p);
+                    // vector from the target camera to the 3d point
+                    sycl::float3 v2 = sycl::normalize(tcParams.C - patch.p);
 
-                patch.y = sycl::normalize(sycl::cross(v1, v2));
+                    // y has to be orthogonal to the epipolar plane
+                     // n has to be on the epipolar plane
+                    // x has to be on the epipolar plane
 
-                // initialize patch normal from input normal map
-                if(useNormalMap)
-                    patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
-                else
-                    patch.n = sycl::normalize(v1 + v2);
+                    patch.y = sycl::normalize(sycl::cross(v1, v2));
 
-                patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
-            }
+                    // initialize patch normal from input normal map
+                    if(useNormalMap)
+                        patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+                    else
+                        patch.n = sycl::normalize(v1 + v2);
 
-            // we need positive and filtered similarity values
-            constexpr bool invertAndFilter = true;
+                    patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
+                }
 
-            float fsimInvertedFiltered;
+                // we need positive and filtered similarity values
+                constexpr bool invertAndFilter = true;
 
-            // compute similarity
-            if(useCustomPatchPattern)
-            {
+                float fsimInvertedFiltered;
+
+                // compute similarity
                 fsimInvertedFiltered =
                     compNCCby3DptsYK_customPatchPattern<invertAndFilter>(rcParams,
                                                                          tcParams,
@@ -342,9 +408,92 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
                                                                          useConsistentScale,
                                                                          patch,
                                                                          patchPattern);
-            }
-            else
-            {
+
+                if(fsimInvertedFiltered == std::numeric_limits<float>::infinity()) // invalid similarity
+                {
+                    // do nothing
+                    return;
+                }
+
+                // get output similarity pointer
+                TSimRefine& outSimRef = inout_volSim_acc(v);
+
+                // add the output similarity value
+#ifdef TSIM_REFINE_USE_HALF
+                // note: using built-in half addition can give bad results on some gpus
+                outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
+#else
+                outSimRef += TSimRefine(fsimInvertedFiltered);
+#endif
+            });
+        });
+    }
+    else // No custom patch pattern
+    {
+        return queue.submit([&](sycl::handler& h) {
+            h.depends_on(prerequisite);
+
+            h.parallel_for(sycl::range<3>(roi.width(), roi.height(), depthRange.size()), [=](sycl::id<3> id) {
+                // corresponding volume coordinates
+                const sycl::uint3 v = sycl::uint3(id[0], id[1], id[2] + depthRange.begin);
+
+                // corresponding image coordinates
+                const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
+
+                // corresponding input sgm depth/pixSize (middle depth)
+                const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
+
+                // sgm depth (middle depth) invalid or masked
+                if(in_sgmDepthPixSize.x() <= 0.0f)
+                    return;
+
+                // initialize rc 3d point at sgm depth (middle depth)
+                sycl::float3 p = get3DPointForPixelAndDepthFromRC(rcParams, icoords, in_sgmDepthPixSize.x());
+
+                // compute relative depth index offset from z center
+                const int relativeDepthIndexOffset = v.z() - ((volDimZ - 1) / 2);
+
+                if(relativeDepthIndexOffset != 0)
+                {
+                    // not z center
+                    // move rc 3d point by relative depth index offset * sgm pixSize
+                    const float pixSizeOffset = relativeDepthIndexOffset * in_sgmDepthPixSize.y(); // input sgm pixSize
+                    move3DPointByRcPixSize(p, rcParams, pixSizeOffset);
+                }
+
+                // compute patch
+                Patch patch;
+                patch.p = p;
+                patch.d = computePixSize(rcParams, p);
+
+                // computeRotCSEpip
+                {
+                    // vector from the reference camera to the 3d point
+                    sycl::float3 v1 = sycl::normalize(rcParams.C - patch.p);
+                    // vector from the target camera to the 3d point
+                    sycl::float3 v2 = sycl::normalize(tcParams.C - patch.p);
+
+                    // y has to be orthogonal to the epipolar plane
+                     // n has to be on the epipolar plane
+                    // x has to be on the epipolar plane
+
+                    patch.y = sycl::normalize(sycl::cross(v1, v2));
+
+                    // initialize patch normal from input normal map
+                    if(useNormalMap)
+                        patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+                    else
+                        patch.n = sycl::normalize(v1 + v2);
+
+                    patch.x = sycl::normalize(sycl::cross(patch.y, patch.n));
+                }
+
+                // we need positive and filtered similarity values
+                constexpr bool invertAndFilter = true;
+
+                float fsimInvertedFiltered;
+
+                // compute similarity
                 fsimInvertedFiltered =
                     compNCCby3DptsYK<invertAndFilter>(rcParams,
                                                       tcParams,
@@ -358,26 +507,26 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
                                                       invGammaP,
                                                       useConsistentScale,
                                                       patch);
-            }
 
-            if(fsimInvertedFiltered == std::numeric_limits<float>::infinity()) // invalid similarity
-            {
-                // do nothing
-                return;
-            }
+                if(fsimInvertedFiltered == std::numeric_limits<float>::infinity()) // invalid similarity
+                {
+                    // do nothing
+                    return;
+                }
 
-            // get output similarity pointer
-            TSimRefine& outSimRef = inout_volSim_acc(v);
+                // get output similarity pointer
+                TSimRefine& outSimRef = inout_volSim_acc(v);
 
-            // add the output similarity value
+                // add the output similarity value
 #ifdef TSIM_REFINE_USE_HALF
-            // note: using built-in half addition can give bad results on some gpus
-            outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
+                // note: using built-in half addition can give bad results on some gpus
+                outSimRef = TSimRefine(float(outSimRef) + fsimInvertedFiltered); // perform the addition in float
 #else
-            outSimRef += TSimRefine(fsimInvertedFiltered);
+                outSimRef += TSimRefine(fsimInvertedFiltered);
 #endif
+            });
         });
-    });
+    }
 }
 
 // helper function
@@ -972,7 +1121,7 @@ sycl::event sycl_volumeRefineBestDepth(SyclDeviceMemoryPitched<sycl::float2, 2>&
 
                     // apply gaussian
                     // see: https://www.desmos.com/calculator/ribalnoawq
-                    sampleSim += simSum * sycl::exp(-(zs - sample) * (zs - sample) * invTwoTimesSigmaPowerTwo);
+                    sampleSim += simSum * sycl::exp(-sycl::pown(float(zs - sample), 2) * invTwoTimesSigmaPowerTwo);
                 }
 
                 if(sampleSim < bestSampleSim)
