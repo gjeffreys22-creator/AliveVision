@@ -282,17 +282,9 @@ void writeDepthSimMapFromTileList(int rc,
 
 void resetDepthSimMap(SyclHostMemoryHeap<sycl::float2, 2>& inout_depthSimMap_hmh, float depth, float sim)
 {
-    const SyclSize<2>& depthSimMapSize = inout_depthSimMap_hmh.getSize();
-
-    for (size_t x = 0; x < depthSimMapSize.x(); ++x)
-    {
-        for (size_t y = 0; y < depthSimMapSize.y(); ++y)
-        {
-            sycl::float2& depthSim_hmh = inout_depthSimMap_hmh(x, y);
-            depthSim_hmh.x() = depth;
-            depthSim_hmh.y() = sim;
-        }
-    }
+    std::fill(inout_depthSimMap_hmh.getBuffer(),
+              inout_depthSimMap_hmh.getBuffer() + inout_depthSimMap_hmh.getUnitsTotal(),
+              sycl::float2(depth, sim));
 }
 
 void mergeNormalMapTiles(int rc, const mvsUtils::MultiViewParams& mp, int scale, int step, const std::string& name)
