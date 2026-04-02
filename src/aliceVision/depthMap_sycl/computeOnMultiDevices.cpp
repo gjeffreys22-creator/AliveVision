@@ -50,20 +50,17 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
             ALICEVISION_LOG_DEBUG("Found possible device: " << d.get_info<sycl::info::device::name>());
 
     const int nbDevices = devices.size();
-    if (nbDevices == 0) ALICEVISION_LOG_ERROR("Could not find a suitable device for computation.");
-    const int nbCPUThreads = omp_get_max_threads();
+    if (nbDevices == 0) ALICEVISION_LOG_ERROR("Could not find a suitable device for computation."); // shouldn't ever happen
 
-    ALICEVISION_LOG_INFO("Number of compute devices: " << nbDevices << ", number of CPU threads: " << nbCPUThreads);
+    ALICEVISION_LOG_INFO("Number of compute devices: " << nbDevices);
 
-    int nbThreads = std::min(nbDevices, nbCPUThreads);
-
-    if (nbDevicesToUse > 0)
+    if (nbDevicesToUse == 0)
     {
         // Use the user specified limit on the number of Devices to use
-        nbThreads = std::min(nbThreads, nbDevicesToUse);
+        nbDevicesToUse = nbDevices;
     }
 
-    if (nbThreads == 1)
+    if (nbDevicesToUse == 1)
     {
         const sycl::device& device = devices[0];
         ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
@@ -76,10 +73,10 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
         // we need to do floating point division regardless, so there is no point in storing values as ints
         float totalCapacity = 0;
         float allocatedCapacity = 0;
-        std::vector<float> deviceCapacities(nbThreads);
-        std::vector<std::vector<int>> deviceCams(nbThreads);
+        std::vector<float> deviceCapacities(nbDevicesToUse);
+        std::vector<std::vector<int>> deviceCams(nbDevicesToUse);
 
-        for (int i = 0; i<nbThreads; i++)
+        for (int i = 0; i<nbDevicesToUse; i++)
         {
             const sycl::device& device = devices.at(i);
 
@@ -97,36 +94,35 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
         }
         ALICEVISION_LOG_DEBUG("Total relative capacity selected for computation is " << totalCapacity);
 
-        for (int i = 0; i<nbThreads; i++)
+        for (int i = 0; i<nbDevicesToUse; i++)
         {
             auto start = cams.begin() + lround(allocatedCapacity/totalCapacity*cams.size());
             allocatedCapacity += deviceCapacities.at(i);
-            auto end = (i == nbThreads - 1) ? cams.end() : cams.begin() + lround(allocatedCapacity/totalCapacity*cams.size()); // end refers to the past-the-end element, no need to subtract one
+            auto end = (i == nbDevicesToUse - 1) ? cams.end() : cams.begin() + lround(allocatedCapacity/totalCapacity*cams.size()); // end refers to the past-the-end element, no need to subtract one
             deviceCams.at(i) = std::vector<int>(start,end);
         }
 
-        // backup max threads to keep potentially previously set value
-        int previous_count_threads = omp_get_max_threads();
-
-#pragma omp parallel default(shared) num_threads(nbThreads)
+#pragma omp parallel for default(shared)
+        for(int i = 0; i < nbDevicesToUse; i++)
         {
             const int cpuThreadId = omp_get_thread_num();
-            const int deviceId = cpuThreadId % nbThreads;
+            const int deviceId = i;
             const std::vector<int>& camsToCompute = deviceCams.at(deviceId);
             const sycl::device& device = devices.at(deviceId);
             if(camsToCompute.size()>0) // Check to make sure we have been assigned at least one image
             {
                 sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()}); // AdaptiveCpp reccomends in-order queues for performance, they also make code cleaner
 
-                ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbThreads << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
+                ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbDevices << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
                 ALICEVISION_LOG_DEBUG("Device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " has work share " << deviceCapacities.at(deviceId)/totalCapacity << " or " << camsToCompute.size() << " (of " << cams.size() << ", factor " << float(camsToCompute.size())/float(cams.size()) <<") cameras");
 
-                devicejob.compute(queue, camsToCompute);
+#pragma omp task default(shared)
+                { devicejob.compute(queue, camsToCompute); }
             }
             else
-                ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbThreads << ") is using device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " whic has been evaluated to weak to be helpful, and will not be executing any work");
+                ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbDevices << ") is using device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " whic has been evaluated to weak to be helpful, and will not be executing any work");
         }
-        omp_set_num_threads(previous_count_threads);
+#pragma omp taskwait // wait on computation
     }
 }
 

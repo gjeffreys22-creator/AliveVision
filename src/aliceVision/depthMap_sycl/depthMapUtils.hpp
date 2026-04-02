@@ -20,6 +20,19 @@ namespace aliceVision {
 namespace depthMap_sycl {
 
 /**
+ * @brief Wait on event by yielding to other OpenMP contexts
+ * @param[in] event event to wait on
+ */
+inline void yieldwaitOnSYCLEvent(sycl::event& event)
+{
+    while(event.get_info<sycl::info::event::command_execution_status>() != sycl::info::event_command_status::complete)
+    {
+#pragma omp taskyield
+    }
+    event.wait();
+}
+
+/**
  * @brief Copy an image from device memory to host memory and write on disk.
  * @note  This function can be useful for code analysis and debugging.
  * @param[in] in_img_dmp the image in device memory
@@ -148,6 +161,8 @@ void writeDepthSimMapFromTileList(int rc,
                                   const mvsUtils::TileParams& tileParams,
                                   const std::vector<ROI>& tileRoiList,
                                   const std::vector<SyclHostMemoryHeap<sycl::float2, 2>>& in_depthSimMapTiles_hmh,
+                                  std::vector<omp_lock_t> unlockList,
+                                  std::vector<sycl::event> waitList,
                                   int scale,
                                   int step,
                                   const std::string& name = "");

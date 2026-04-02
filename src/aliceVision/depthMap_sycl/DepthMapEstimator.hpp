@@ -62,19 +62,19 @@ class DepthMapEstimator : public IDeviceJob
     // private methods
 
     /**
-     * @brief Build tile list from the given cameras.
-     * @param[in] cams the list of cameras
-     * @param[in,out] tiles the output tiles list
+     * @brief Build tile list from the given camera
+     * @param[in] cam the camera id
+     * @param[in,out] tiles the output tilelist. Must already be correctly sized
      */
-    void getTilesList(const std::vector<int>& cams, std::vector<Tile>& tiles);
+    void getTiles(int cam, std::vector<Tile>& tiles);
 
     // private members
 
     const mvsUtils::MultiViewParams& _mp;                       //< multi-view parameters
     const mvsUtils::TileParams& _tileParams;                    //< tiling parameters
-    const depthMapCommon::DepthMapParams& _depthMapParams;                      //< depth map estimation parameters
-    const depthMapCommon::SgmParams& _sgmParams;                                //< parameters of Sgm process
-    const depthMapCommon::RefineParams& _refineParams;                          //< parameters of Refine process
+    const depthMapCommon::DepthMapParams& _depthMapParams;      //< depth map estimation parameters
+    const depthMapCommon::SgmParams& _sgmParams;                //< parameters of Sgm process
+    const depthMapCommon::RefineParams& _refineParams;          //< parameters of Refine process
     std::vector<ROI> _tileRoiList;                              //< depth maps region-of-interest list
     mvsUtils::ImagesCache<image::Image<image::RGBAfColor>> _ic; //< host cache for loading images
 };
