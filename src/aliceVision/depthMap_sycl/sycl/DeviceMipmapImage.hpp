@@ -134,17 +134,16 @@ public:
 
         const sycl::float2 coordsf = sycl::floor(tex_coords);
         const sycl::uint2 BLc = coordsf.convert<uint>();
-        const sycl::uint2 TRc = BLc + 1;
 
-        const SyclRGBA bl = this->operator()(BLc, info);
-        const SyclRGBA br = this->operator()(sycl::uint2(TRc.x(), BLc.y()), info);
-        const SyclRGBA tl = this->operator()(sycl::uint2(BLc.x(), TRc.y()), info);
-        const SyclRGBA tr = this->operator()(TRc, info);
+        const SyclRGBA * const BL_ptr = _imgAcc.buffer + info.offset + getAddress<2>(info.dims, BLc);
+
+        const sycl::marray<SyclRGBA, 2> bottom_arr = *(sycl::marray<SyclRGBA, 2> *)BL_ptr;
+        const sycl::marray<SyclRGBA, 2> top_arr = *(sycl::marray<SyclRGBA, 2> *)(BL_ptr + info.dims.x());
 
         const sycl::float2 mix = tex_coords - coordsf;
 
-        const SyclRGBA b = sycl::mix(bl, br, mix.x()); // Bottom
-        const SyclRGBA t = sycl::mix(tl, tr, mix.x()); // Top
+        const SyclRGBA b = sycl::mix(bottom_arr[0], bottom_arr[1], mix.x()); // Bottom
+        const SyclRGBA t = sycl::mix(top_arr[0], top_arr[1], mix.x()); // Top
 
         return sycl::mix(b, t, mix.y());
     };

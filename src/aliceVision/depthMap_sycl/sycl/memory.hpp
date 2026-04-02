@@ -522,8 +522,9 @@ class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
 template<class Type, unsigned Dim>
 class SyclDevicePitchedAccessBase
 {
-protected:
+public:
     Type* const buffer;
+protected:
     const sycl::vec<uint, Dim> _dims;
 
     explicit SyclDevicePitchedAccessBase(const SyclDeviceMemoryPitched<Type, Dim>& owner) :
