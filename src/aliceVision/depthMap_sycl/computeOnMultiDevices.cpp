@@ -101,7 +101,8 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
             auto end = (i == nbDevicesToUse - 1) ? cams.end() : cams.begin() + lround(allocatedCapacity/totalCapacity*cams.size()); // end refers to the past-the-end element, no need to subtract one
             deviceCams.at(i) = std::vector<int>(start,end);
         }
-
+#pragma omp taskgroup // wait on computation
+        {
 #pragma omp parallel for default(shared)
         for(int i = 0; i < nbDevicesToUse; i++)
         {
@@ -122,7 +123,7 @@ void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, 
             else
                 ALICEVISION_LOG_INFO("CPU thread " << cpuThreadId << " (of " << nbDevices << ") is using device " << deviceId << " with name " << device.get_info<sycl::info::device::name>() << " whic has been evaluated to weak to be helpful, and will not be executing any work");
         }
-#pragma omp taskwait // wait on computation
+        }
     }
 }
 

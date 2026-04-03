@@ -14,6 +14,7 @@
 #include <aliceVision/depthMapCommon/RefineParams.hpp>
 #include <aliceVision/depthMap_sycl/computeOnMultiDevices.hpp>
 #include <aliceVision/depthMap_sycl/Tile.hpp>
+#include <aliceVision/depthMap_sycl/sycl/DeviceCache.hpp>
 
 #include <vector>
 
@@ -77,6 +78,7 @@ class DepthMapEstimator : public IDeviceJob
     const depthMapCommon::RefineParams& _refineParams;          //< parameters of Refine process
     std::vector<ROI> _tileRoiList;                              //< depth maps region-of-interest list
     mvsUtils::ImagesCache<image::Image<image::RGBAfColor>> _ic; //< host cache for loading images
+    DeviceCache& _deviceCache;                                  //< device cache for storing images
 };
 
 }  // namespace depthMap_sycl

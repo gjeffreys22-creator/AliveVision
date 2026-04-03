@@ -42,10 +42,19 @@ DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::q
     // check found
     if (it == _cachePerDevice.end())
     {
+        // modification of top level container must be protected by lock
+        omp_set_lock(&_lock);
+        it = _cachePerDevice.find(id); // check if another thread has added it in the meantime
+        if(it != _cachePerDevice.end())
+        {
+            omp_unset_lock(&_lock);
+            return it->second;
+        }
         it = _cachePerDevice.emplace(std::piecewise_construct,
                                      std::forward_as_tuple(id),
                                      std::forward_as_tuple()
                                      ).first;
+        omp_unset_lock(&_lock);
     }
 
     // return current SingleDeviceCache reference
@@ -77,11 +86,13 @@ void DeviceCache::addMipmapImage(int camId,
     const IndexT viewId = mp.getViewId(camId);
 
     // check if the camera is already in cache
+    omp_set_lock(&currentDeviceCache.lock);
     auto mipmap_ctd = currentDeviceCache.mipmaps_ctd.find(camId);
     if (mipmap_ctd != currentDeviceCache.mipmaps_ctd.end())
     {
         ALICEVISION_LOG_TRACE(deviceName << ": Add mipmap image on device cache: already on cache (id: " << camId << ", view id: " << viewId << ").");
         mipmap_ctd->second.second++; // aument user counter
+        omp_unset_lock(&currentDeviceCache.lock);
         return;
     }
 
@@ -111,6 +122,8 @@ void DeviceCache::addMipmapImage(int camId,
     if (not allocSuccess)
         currentDeviceCache.mipmaps_ctd.erase(camId); // Don't keep corrupted image around
 
+    omp_unset_lock(&currentDeviceCache.lock);
+
     ALICEVISION_LOG_TRACE(deviceName << ": Built mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 }
 
@@ -139,6 +152,7 @@ void DeviceCache::freeMipmapImage(int camId, sycl::queue& queue)
     SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
 
     // check if the mipmap image is in the cache
+    omp_set_lock(&currentDeviceCache.lock);
     auto mipmap_ctd = currentDeviceCache.mipmaps_ctd.find(camId);
     if (mipmap_ctd == currentDeviceCache.mipmaps_ctd.end())
     {
@@ -148,6 +162,7 @@ void DeviceCache::freeMipmapImage(int camId, sycl::queue& queue)
 
     unsigned int userCount = --mipmap_ctd->second.second; // Decrement user counter
     if (userCount == 0) currentDeviceCache.mipmaps_ctd.erase(mipmap_ctd);
+    omp_unset_lock(&currentDeviceCache.lock);
 }
 
 

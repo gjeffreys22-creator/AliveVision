@@ -34,6 +34,7 @@ class DeviceCache
 
     /**
      * @brief Clear the current device cache.
+     * @note Does not synchronize with other threads!
      * @param[in] queue the queue to identify sycl device/context pair
      */
     void clear(const sycl::queue& queue);
@@ -81,15 +82,20 @@ class DeviceCache
      */
     struct SingleDeviceCache
     {
-        std::unordered_map<int, std::pair<DeviceMipmapImage, unsigned int>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
+        std::unordered_map<int, std::pair<DeviceMipmapImage, std::atomic<unsigned int>>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
+        omp_lock_t lock; // to prevent concurrent modification of the map container
+
+        SingleDeviceCache() { omp_init_lock(&lock); }
+        ~SingleDeviceCache() { omp_destroy_lock(&lock); }
     };
     std::unordered_map<std::size_t, SingleDeviceCache> _cachePerDevice;  // <sycl::queue hash, SingleDeviceCache>
+    omp_lock_t _lock; // to prevent concurrent modification of the map container
 
-    // Singleton, private default constructor
-    DeviceCache() = default;
+    // Singleton, private constructor
+    DeviceCache() { omp_init_lock(&_lock); }
 
-    // Singleton, private default destructor
-    ~DeviceCache() = default;
+    // Singleton, private destructor
+    ~DeviceCache() { omp_destroy_lock(&_lock); }
 
     /**
      * @brief Get the SingleDeviceCache associated to the current queue

@@ -16,7 +16,6 @@
 #include <aliceVision/depthMap_sycl/SgmDepthList.hpp>
 #include <aliceVision/depthMap_sycl/Sgm.hpp>
 #include <aliceVision/depthMap_sycl/Refine.hpp>
-#include <aliceVision/depthMap_sycl/sycl/DeviceCache.hpp>
 #include <aliceVision/depthMap_sycl/sycl/PatchPattern.hpp>
 
 #define ALICEVISION_DEPTHMAP_MAX_ALLOC_RETRIES 2
@@ -34,7 +33,8 @@ DepthMapEstimator::DepthMapEstimator(const mvsUtils::MultiViewParams& mp,
     _depthMapParams(depthMapParams),
     _sgmParams(sgmParams),
     _refineParams(refineParams),
-    _ic(mp, image::EImageColorSpace::LINEAR) // share host cache between devices
+    _ic(mp, image::EImageColorSpace::LINEAR), // share host cache between devices
+    _deviceCache(DeviceCache::getInstance()) // get device cache instance
 {
     // compute maximum downscale (scaleStep)
     const int maxDownscale = std::max(_sgmParams.scale * _sgmParams.stepXY, _refineParams.scale * _refineParams.stepXY);
@@ -122,9 +122,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     const int minMipmapDownscale = std::min(_refineParams.scale, _sgmParams.scale);
     const int maxMipmapDownscale = std::max(_refineParams.scale, _sgmParams.scale) * std::pow(2, 6);  // we add 6 downscale levels
 
-    // Get device cache
-    DeviceCache& deviceCache = DeviceCache::getInstance();
-
     // Build custom patch pattern in global instance
     if (_sgmParams.useCustomPatchPattern || _refineParams.useCustomPatchPattern)
         buildCustomPatchPattern(_depthMapParams.customPatchPattern);
@@ -211,12 +208,12 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             {
                 // track if we run out of memory
                 bool success = true;
-                deviceCache.addMipmapImage(tile.rc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
+                _deviceCache.addMipmapImage(tile.rc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
 
                 // add Sgm T cameras to Device cache
                 for (const int tc : tile.sgmTCams)
                 {
-                    deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
+                    _deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
                 }
 
                 if (_depthMapParams.useRefine)
@@ -224,7 +221,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                     // add Refine T cameras to Device cache
                     for (const int tc : tile.refineTCams)
                     {
-                        deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
+                        _deviceCache.addMipmapImage(tc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
                     }
                 }
 
@@ -235,7 +232,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                     tileStatuses.at((tile.id - 1) % nbTiles).wait();
 
                     // clear image cache to free memory
-                    deviceCache.clear(queue);
+                    _deviceCache.clear(queue);
 
                     retryAlloc--;
                     if (retryAlloc <= 0) ALICEVISION_THROW_ERROR(deviceName << ": Not enough device memory to hold all camera views for a single tile");
@@ -304,14 +301,14 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             {
                 yieldwaitOnSYCLEvent(tileStatuses.at(tile.id));
                 // free Sgm R camera
-                deviceCache.freeMipmapImage(tile.rc, queue);
+                _deviceCache.freeMipmapImage(tile.rc, queue);
 
                 ALICEVISION_LOG_TRACE(deviceName << ": freeing images for tile " << tile.id);
 
                 // free Sgm T cameras to Device cache
                 for (const int tc : tile.sgmTCams)
                 {
-                    deviceCache.freeMipmapImage(tc, queue);
+                    _deviceCache.freeMipmapImage(tc, queue);
                 }
 
                 if (_depthMapParams.useRefine)
@@ -319,7 +316,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                     // add Refine T cameras to Device cache
                     for (const int tc : tile.refineTCams)
                     {
-                        deviceCache.freeMipmapImage(tc, queue);
+                        _deviceCache.freeMipmapImage(tc, queue);
                     }
                 }
             }
