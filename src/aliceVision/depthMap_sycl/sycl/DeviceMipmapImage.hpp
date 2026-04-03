@@ -142,10 +142,9 @@ public:
 
         const sycl::float2 mix = tex_coords - coordsf;
 
-        const SyclRGBA b = sycl::mix(bottom_arr[0], bottom_arr[1], mix.x()); // Bottom
-        const SyclRGBA t = sycl::mix(top_arr[0], top_arr[1], mix.x()); // Top
-
-        return sycl::mix(b, t, mix.y());
+        return sycl::mix(sycl::mix(bottom_arr[0], bottom_arr[1], mix.x()), // Bottom
+                         sycl::mix(top_arr[0], top_arr[1], mix.x()), // Top
+                         mix.y());
     };
 
     /**

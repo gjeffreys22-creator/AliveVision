@@ -32,14 +32,12 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
         h.depends_on(prerequisite);
 
         h.parallel_for(sycl::range<1>(size_h.x() * size_h.y()), [=](auto idx) {
-            sycl::float4 sumColor{0};
+            SyclRGBA sumColor{0};
             float sumFactor = 0.0f;
             const sycl::uint2 coords = sycl::uint2(idx[0] % size.x(), idx[0] / size.x());
 
-#pragma unroll
             for(int j = -TRadius; j <= TRadius; j++)
             {
-#pragma unroll
                 for(int i = -TRadius; i <= TRadius; i++)
                 {
                     // Local offset
@@ -49,8 +47,8 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
                     const float factor = gauss(i) * gauss(j);
 
                     // current pixel color
-                    const sycl::float4 color = mipmapAcc.bilinear((coords.convert<int>() + offset).convert<float>() * invSize,
-                                                                  level - 1).convert<float>();
+                    const SyclRGBA color = mipmapAcc.bilinear((coords.convert<int>() + offset).convert<float>() * invSize,
+                                                               level - 1);
 
                     // sum color
                     sumColor += color * factor;
@@ -60,7 +58,7 @@ inline sycl::event sycl_mipmapBuildNextLevel(DeviceMipmapImage& mipmapImage,
                 }
             }
 
-            mipmapAcc(coords, level) = (sumColor / sumFactor).convert<SyclColorBaseType>();
+            mipmapAcc(coords, level) = (sumColor / sumFactor);
         });
     });
 }

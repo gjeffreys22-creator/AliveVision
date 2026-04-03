@@ -94,10 +94,10 @@ void DepthMapEstimator::getTiles(const int cam, std::vector<Tile>& tiles)
         }
 
         // "warm up" host cache
-        _ic.refreshImage_async(t.rc);
-        _ic.refreshImages_async(t.sgmTCams);
-        if (_depthMapParams.useRefine) _ic.refreshImages_async(t.refineTCams);
+        if (_depthMapParams.useRefine && (t.refineTCams.size() > t.sgmTCams.size())) _ic.refreshImages_async(t.refineTCams);
+        else _ic.refreshImages_async(t.sgmTCams);
     }
+    _ic.refreshImage_async(cam);
 }
 
 void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams)
@@ -155,7 +155,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
 
     // allocate and compute tile metadata list
     std::vector<std::vector<Tile>> tilesPerCamera(cams.size());
-#pragma omp parallel for default(shared)
     for (int i = 0; i < cams.size(); i++)
     {
         const int cam = cams.at(i);
@@ -210,11 +209,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             // add Sgm R camera to Device cache
             while(retryAlloc > 0)
             {
-                // "reheat" host cache
-                _ic.refreshImage_async(tile.rc);
-                _ic.refreshImages_async(tile.sgmTCams);
-                if (_depthMapParams.useRefine) _ic.refreshImages_async(tile.refineTCams);
-
                 // track if we run out of memory
                 bool success = true;
                 deviceCache.addMipmapImage(tile.rc, minMipmapDownscale, maxMipmapDownscale, _ic, _mp, success, queue);
