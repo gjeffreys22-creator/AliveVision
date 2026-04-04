@@ -10,61 +10,21 @@
 #include <aliceVision/depthMap_sycl/sycl/CameraParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/matrix.hpp>
 
-inline static size_t hash_queue(const sycl::queue& queue) {
-    const sycl::device& device = queue.get_device();
-    // get unique id
-    size_t id;
-    {
-        const std::hash<std::string> strhsr{};
-        const std::hash<uint> inthsr{};
-        const sycl::platform& platform = device.get_platform();
-        id = inthsr(device.get_info<sycl::info::device::vendor_id>()) +
-            strhsr(platform.get_info<sycl::info::platform::name>()); // + has the advantage of avoiding collisions around zero, unlike xor. It's also fast, and commutativity is not a problem for our usecase
-    }
-    return id;
-}
-
 namespace aliceVision {
 namespace depthMap_sycl {
 
-DeviceCache::SingleDeviceCache& DeviceCache::getCurrentDeviceCache(const sycl::queue& queue)
-{
+size_t hash_queue(const sycl::queue& queue) {
+    // get sycl objects
+    const sycl::device& device = queue.get_device();
+    const sycl::platform& platform = device.get_platform();
+
+    // hasher objects
+    static constexpr std::hash<std::string> strhsr{};
+    static constexpr std::hash<uint> inthsr{};
+
     // get unique id
-    const size_t id = hash_queue(queue);
-
-    // Used for debug messages
-    //const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
-    //ALICEVISION_LOG_TRACE(deviceName << ": has hash " << id);
-
-    // find the current SingleDeviceCache
-    auto it = _cachePerDevice.find(id);
-
-    // check found
-    if (it == _cachePerDevice.end())
-    {
-        // modification of top level container must be protected by lock
-        omp_set_lock(&_lock);
-        it = _cachePerDevice.find(id); // check if another thread has added it in the meantime
-        if(it != _cachePerDevice.end())
-        {
-            omp_unset_lock(&_lock);
-            return it->second;
-        }
-        it = _cachePerDevice.emplace(std::piecewise_construct,
-                                     std::forward_as_tuple(id),
-                                     std::forward_as_tuple()
-                                     ).first;
-        omp_unset_lock(&_lock);
-    }
-
-    // return current SingleDeviceCache reference
-    return it->second;
-}
-
-void DeviceCache::clear(const sycl::queue& queue)
-{
-    const size_t id = hash_queue(queue);
-    _cachePerDevice.erase(id);
+    return inthsr(device.get_info<sycl::info::device::vendor_id>()) +
+        strhsr(platform.get_info<sycl::info::platform::name>()); // + has the advantage of avoiding collisions around zero, unlike xor. It's also fast, and commutativity is not a problem for our usecase
 }
 
 void DeviceCache::addMipmapImage(int camId,
@@ -80,7 +40,7 @@ void DeviceCache::addMipmapImage(int camId,
     const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
 
     // get current device cache
-    SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
+    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue);
 
     // get view id for logs
     const IndexT viewId = mp.getViewId(camId);
@@ -130,7 +90,7 @@ void DeviceCache::addMipmapImage(int camId,
 const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::queue& queue)
 {
     // get current device cache
-    SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
+    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue);
 
     // get view id for logs
     const IndexT viewId = mp.getViewId(camId);
@@ -149,7 +109,7 @@ const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUti
 void DeviceCache::freeMipmapImage(int camId, sycl::queue& queue)
 {
     // get current device cache
-    SingleDeviceCache& currentDeviceCache = getCurrentDeviceCache(queue);
+    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue);
 
     // check if the mipmap image is in the cache
     omp_set_lock(&currentDeviceCache.lock);

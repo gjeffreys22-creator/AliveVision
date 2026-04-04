@@ -13,11 +13,92 @@
 namespace aliceVision {
 namespace depthMap_sycl {
 
+size_t hash_queue(const sycl::queue& queue);
+
+template<typename T>
+class PerDevice
+{
+public:
+    /**
+     * @brief If the item associated with the device is already initialized, return it. Otherwise, construct it in-place
+     * @param[in] queue the queue to identify sycl device/context pair
+     * @param[in] args any arguments to pass to the constructor of the item (can be omitted)
+     */
+    template<typename... Args>
+    inline T& getOrConstruct(const sycl::queue& queue, Args&&... args)
+    {
+        // get unique id
+        const size_t id = hash_queue(queue);
+
+        // find the current SingleDeviceCache
+        auto it = _perDevice.find(id);
+
+        // check found
+        if (it == _perDevice.end())
+        {
+            // modification of top level container must be protected by lock
+            omp_set_lock(&_lock);
+            it = _perDevice.find(id); // check if another thread has added it in the meantime
+            if(it != _perDevice.end())
+            {
+                omp_unset_lock(&_lock);
+                return it->second;
+            }
+            it = _perDevice.emplace(std::piecewise_construct,
+                                    std::forward_as_tuple(id),
+                                    std::forward_as_tuple(args...)
+                                    ).first;
+            omp_unset_lock(&_lock);
+        }
+
+        // return current class reference
+        return it->second;
+    }
+
+    /**
+     * @brief Clear the item associated with the current device
+     * @note Does not synchronize with other threads!
+     * @param[in] queue the queue to identify sycl device/context pair
+     */
+    inline void erase(const sycl::queue& queue)
+    {
+        // get unique id
+        const size_t id = hash_queue(queue);
+        _perDevice.erase(id);
+    }
+
+private:
+    std::unordered_map<std::size_t, T> _perDevice;  // <sycl::device hash, item>
+    omp_lock_t _lock; // to prevent concurrent modification of the map container
+
+public:
+    // make sure we properly initialize/destroy lock
+    PerDevice() { omp_init_lock(&_lock); }
+    ~PerDevice() { omp_destroy_lock(&_lock); }
+};
+
+/*
+ * @struct SingleDeviceCache
+ * @brief This class keeps the cache data for a single gpu device.
+ */
+struct SingleDeviceCache
+{
+    // ctors and dtors must be public, so that PerDevice can construct them in-place
+    SingleDeviceCache() { omp_init_lock(&lock); }
+    ~SingleDeviceCache() { omp_destroy_lock(&lock); }
+
+private: // only allow global singleton to actually use a cache instance
+    friend class DeviceCache;
+
+    std::unordered_map<int, std::pair<DeviceMipmapImage, std::atomic<unsigned int>>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
+    omp_lock_t lock; // to prevent concurrent modification of the map container
+};
+
 /**
  * @class Device cache
  * @brief This singleton allows to access the current device cache.
  */
-class DeviceCache
+class DeviceCache : private PerDevice<SingleDeviceCache>
 {
   public:
     static DeviceCache& getInstance()
@@ -37,7 +118,7 @@ class DeviceCache
      * @note Does not synchronize with other threads!
      * @param[in] queue the queue to identify sycl device/context pair
      */
-    void clear(const sycl::queue& queue);
+    inline void clear(const sycl::queue& queue) { erase(queue); };
 
     /**
      * @brief Add a mipmap image in current device cache.
@@ -76,32 +157,9 @@ class DeviceCache
   private:
     // private members
 
-    /*
-     * @struct SingleDeviceCache
-     * @brief This class keeps the cache data for a single gpu device.
-     */
-    struct SingleDeviceCache
-    {
-        std::unordered_map<int, std::pair<DeviceMipmapImage, std::atomic<unsigned int>>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
-        omp_lock_t lock; // to prevent concurrent modification of the map container
-
-        SingleDeviceCache() { omp_init_lock(&lock); }
-        ~SingleDeviceCache() { omp_destroy_lock(&lock); }
-    };
-    std::unordered_map<std::size_t, SingleDeviceCache> _cachePerDevice;  // <sycl::queue hash, SingleDeviceCache>
-    omp_lock_t _lock; // to prevent concurrent modification of the map container
-
-    // Singleton, private constructor
-    DeviceCache() { omp_init_lock(&_lock); }
-
-    // Singleton, private destructor
-    ~DeviceCache() { omp_destroy_lock(&_lock); }
-
-    /**
-     * @brief Get the SingleDeviceCache associated to the current queue
-     * @return SingleDeviceCache
-     */
-    SingleDeviceCache& getCurrentDeviceCache(const sycl::queue& queue);
+    // singleton: private default constructor and destructor
+    DeviceCache() = default;
+    ~DeviceCache() = default;
 };
 
 }  // namespace depthMap_sycl
