@@ -136,7 +136,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                 const sycl::float2 icoords = (sycl::uint2(v.x() + roi.x.begin, v.y() + roi.y.begin) * stepXY).convert<float>();
 
                 // corresponding depth plane
-                const float depthPlane = in_depths_acc(v.z());
+                const float depthPlane = __readonly_load(&in_depths_acc(v.z()));
 
                 // compute patch
                 Patch patch;
@@ -216,7 +216,7 @@ sycl::event sycl_volumeComputeSimilarity(SyclDeviceMemoryPitched<TSim, 3>& out_v
                 const sycl::float2 icoords = (sycl::uint2(v.x() + roi.x.begin, v.y() + roi.y.begin) * stepXY).convert<float>();
 
                 // corresponding depth plane
-                const float depthPlane = in_depths_acc(v.z());
+                const float depthPlane = __readonly_load(&in_depths_acc(v.z()));
 
                 // compute patch
                 Patch patch;
@@ -342,7 +342,7 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
                 const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
 
                 // corresponding input sgm depth/pixSize (middle depth)
-                const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
+                const sycl::float2 in_sgmDepthPixSize = __readonly_load(&in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y())));
 
                 // sgm depth (middle depth) invalid or masked
                 if(in_sgmDepthPixSize.x() <= 0.0f)
@@ -382,7 +382,7 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
 
                     // initialize patch normal from input normal map
                     if(useNormalMap)
-                        patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+                        patch.n = __readonly_load(&in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y())));
                     else
                         patch.n = sycl::normalize(v1 + v2);
 
@@ -441,7 +441,7 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
                 const sycl::float2 icoords = sycl::float2(roi.x.begin + v.x(), roi.y.begin + v.y()) * float(stepXY);
 
                 // corresponding input sgm depth/pixSize (middle depth)
-                const sycl::float2 in_sgmDepthPixSize = in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y()));
+                const sycl::float2 in_sgmDepthPixSize = __readonly_load(&in_sgmDepthPixSizeMap_acc(sycl::uint2(v.x(), v.y())));
 
                 // sgm depth (middle depth) invalid or masked
                 if(in_sgmDepthPixSize.x() <= 0.0f)
@@ -481,7 +481,7 @@ sycl::event sycl_volumeRefineSimilarity(SyclDeviceMemoryPitched<TSimRefine, 3>& 
 
                     // initialize patch normal from input normal map
                     if(useNormalMap)
-                        patch.n = in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y()));
+                        patch.n = __readonly_load(&in_sgmNormalMap_acc(sycl::uint2(v.x(), v.y())));
                     else
                         patch.n = sycl::normalize(v1 + v2);
 
@@ -548,7 +548,7 @@ inline sycl::event volumeCopyYSlice(SyclDevicePitchedAccess<outType, 2>& out_2dI
             v[axisT.x()] = x;
             v[axisT.y()] = y;
             v[axisT.z()] = z;
-            out_2dImg(sycl::uint2(x, z)) = in_3dVol(v);
+            out_2dImg(sycl::uint2(x, z)) = __readonly_load(&in_3dVol(v));
         });
      });
 }
@@ -667,11 +667,11 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
             h.depends_on(prerequisite);
 
             h.parallel_for(ColZ, [=](sycl::id<1> id) {
-                TSimAcc bestCst = ym1Acc(sycl::uint2(id[0], 0));
+                TSimAcc bestCst = __readonly_load(&ym1Acc(sycl::uint2(id[0], 0)));
 
                 for(int z = 1; z < volDimZ; ++z)
                 {
-                    const TSimAcc cst = ym1Acc(sycl::uint2(id[0], z));
+                    const TSimAcc cst = __readonly_load(&ym1Acc(sycl::uint2(id[0], z)));
                     bestCst = sycl::min(bestCst, cst);
                 }
                 bestSimInYm1_acc(id[0]) = bestCst;
@@ -730,10 +730,10 @@ sycl::event sycl_volumeAggregatePath(SyclDeviceMemoryPitched<TSim, 3>& out_volAg
                         P2 = sigmoid(80.f, 255.f, 80.f, _P2, deltaC);
                     }
 
-                    const TSimAcc bestCostInColM1 = bestSimInYm1_acc(x);
-                    const TSimAcc pathCostMDM1 = ym1Acc(sycl::uint2(x, z - 1)); // M1: minus 1 over depths
-                    const TSimAcc pathCostMD = ym1Acc(c);
-                    const TSimAcc pathCostMDP1 = ym1Acc(sycl::uint2(x, z + 1)); // P1: plus 1 over depths
+                    const TSimAcc bestCostInColM1 = __readonly_load(&bestSimInYm1_acc(x));
+                    const TSimAcc pathCostMDM1 = __readonly_load(&ym1Acc(sycl::uint2(x, z - 1))); // M1: minus 1 over depths
+                    const TSimAcc pathCostMD = __readonly_load(&ym1Acc(c));
+                    const TSimAcc pathCostMDP1 = __readonly_load(&ym1Acc(sycl::uint2(x, z + 1))); // P1: plus 1 over depths
                     const float minCost = multi_fmin(float(pathCostMD),
                                                      float(pathCostMDM1 + P1),
                                                      float(pathCostMDP1 + P1),
@@ -866,7 +866,7 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
             for(int vz = depthRange.begin; vz < depthRange.end; ++vz)
             {
                 const sycl::uint3 v3 = sycl::uint3(v.x(), v.y(), vz);
-                const float simAtZ = in_volSim_acc(v3);
+                const float simAtZ = __readonly_load(&in_volSim_acc(v3));
 
                 if(simAtZ < bestSim)
                 {
@@ -895,9 +895,9 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
             // get best best depth current, previous and next plane depth values
             // note: float3 struct is useful for depth interpolation
             sycl::float3 depthPlanes;
-            depthPlanes.x() = in_depths_acc(bestZIdx_m1);  // best depth previous plane
-            depthPlanes.y() = in_depths_acc(bestZIdx);     // best depth plane
-            depthPlanes.z() = in_depths_acc(bestZIdx_p1);  // best depth next plane
+            depthPlanes.x() = __readonly_load(&in_depths_acc(bestZIdx_m1));  // best depth previous plane
+            depthPlanes.y() = __readonly_load(&in_depths_acc(bestZIdx));     // best depth plane
+            depthPlanes.z() = __readonly_load(&in_depths_acc(bestZIdx_p1));  // best depth next plane
 
             const float bestDepth_m1 = depthPlaneToDepth(rcParams, depthPlanes.x(), pix); // previous best depth
             const float bestDepth    = depthPlaneToDepth(rcParams, depthPlanes.y(), pix); // best depth
@@ -908,9 +908,9 @@ sycl::event sycl_volumeRetrieveBestDepthUseSim(SyclDeviceMemoryPitched<sycl::flo
             // note: disable by default
 
             sycl::float3 sims;
-            sims.x() = in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_m1));
-            sims.y() = bestSim;
-            sims.z() = in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_p1));
+            sims.x() = __readonly_load(&in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_m1)));
+            sims.y() = __readonly_load(&bestSim);
+            sims.z() = __readonly_load(&in_volSim_acc(sycl::vec3(v.x(), v.y(), bestZIdx_p1)));
 
             // convert sims from (0, 255) to (-1, +1)
             sims = (sims / 255.0f) * 2.0f - 1.0f;

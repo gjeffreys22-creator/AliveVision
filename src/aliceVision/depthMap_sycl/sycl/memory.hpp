@@ -664,6 +664,20 @@ public:
 };
 
 /*********************************************************************************
+ * helper function for using texture cache on devices where it is available
+ *********************************************************************************/
+
+template<class Type>
+inline Type __readonly_load(const Type* const __restrict__ ptr)
+{
+__acpp_if_target_hiplike(
+	return __ldg(ptr);
+)
+    // generic fallthrough
+    return *ptr;
+}
+
+/*********************************************************************************
  * copyFrom member functions
  *********************************************************************************/
 

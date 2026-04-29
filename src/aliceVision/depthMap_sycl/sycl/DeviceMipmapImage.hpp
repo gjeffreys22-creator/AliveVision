@@ -102,12 +102,16 @@ private:
         sycl::uint2 dims; //< dimension of a particular level
     };
 
+    static inline void getNextLevelInfo(LevelInfo& info) {
+        info.offset += info.dims.x()*info.dims.y();
+        info.dims = sycl::uint2(divUp(info.dims.x(), 2), divUp(info.dims.y(), 2));
+    }
+
     inline LevelInfo getLevelInfo(const unsigned int level) const {
         LevelInfo info = {0, _dims};
         for(int i = 0; i < level; i++)
         {
-            info.offset += info.dims.x()*info.dims.y();
-            info.dims = sycl::uint2(divUp(info.dims.x(), 2), divUp(info.dims.y(), 2));
+            getNextLevelInfo(info);
         }
         return info;
     }
@@ -121,30 +125,33 @@ private:
         return _imgAcc(info.offset + getAddress<2>(info.dims, coords));
     }
 
-public:
-    explicit MipmapImageAccess(const DeviceMipmapImage& owner) :
-        _dims(owner.getDimensions(owner.getMinDownscale())[0], owner.getDimensions(owner.getMinDownscale())[1]),
-        _imgAcc(SyclDevicePitchedAccess(owner.getImage()))
-    {};
-
-    inline SyclRGBA bilinear(sycl::float2 tex_coords, const unsigned int level) const {
-        const LevelInfo info = getLevelInfo(level);
+    inline SyclRGBA bilinear(sycl::float2 tex_coords, const LevelInfo& info) const {
         tex_coords *= info.dims.convert<float>();
         tex_coords = sycl::clamp(tex_coords, sycl::float2(0.f), (info.dims - 1).convert<float>() - 1.e-4f);
 
         const sycl::float2 coordsf = sycl::floor(tex_coords);
         const sycl::uint2 BLc = coordsf.convert<uint>();
 
-        const SyclRGBA * const BL_ptr = _imgAcc.buffer + info.offset + getAddress<2>(info.dims, BLc);
-
-        const sycl::marray<SyclRGBA, 2> bottom_arr = *(sycl::marray<SyclRGBA, 2> *)BL_ptr;
-        const sycl::marray<SyclRGBA, 2> top_arr = *(sycl::marray<SyclRGBA, 2> *)(BL_ptr + info.dims.x());
+        const SyclRGBA* const BL_ptr = _imgAcc.buffer + info.offset + getAddress<2>(info.dims, BLc);
+        const SyclRGBA* const TL_ptr = BL_ptr + info.dims.x();
 
         const sycl::float2 mix = tex_coords - coordsf;
 
-        return sycl::mix(sycl::mix(bottom_arr[0], bottom_arr[1], mix.x()), // Bottom
-                         sycl::mix(top_arr[0], top_arr[1], mix.x()), // Top
+        return sycl::mix(sycl::mix(__readonly_load(BL_ptr), __readonly_load(BL_ptr + 1), mix.x()), // Bottom
+                         sycl::mix(__readonly_load(TL_ptr), __readonly_load(TL_ptr + 1), mix.x()), // Top
                          mix.y());
+    };
+
+public:
+    explicit MipmapImageAccess(const DeviceMipmapImage& owner) :
+        _dims(owner.getDimensions(owner.getMinDownscale())[0], owner.getDimensions(owner.getMinDownscale())[1]),
+        _imgAcc(SyclDevicePitchedAccess(owner.getImage()))
+    {};
+
+    __attribute__((flatten))
+    inline SyclRGBA bilinear(const sycl::float2& tex_coords, const unsigned int level) const {
+        const LevelInfo info = getLevelInfo(level);
+        return bilinear(tex_coords, info);
     };
 
     /**
@@ -152,14 +159,16 @@ public:
      * @param coords normalized xy
      * @param level level to sample. UB if larger than max allowable level
      */
+    __attribute__((flatten))
     inline const SyclRGBA trilinear(const sycl::float2& coords, float level) const {
 
         const float levelf = sycl::floor(level);
-        const unsigned int levelUp = uint(levelf);
-        const unsigned int levelDown = levelUp + 1;
 
-        const SyclRGBA valueUp = bilinear(coords, levelUp);
-        const SyclRGBA valueDown = bilinear(coords, levelDown);
+        LevelInfo info = getLevelInfo(uint(levelf));
+
+        const SyclRGBA valueUp = bilinear(coords, info);
+        getNextLevelInfo(info);
+        const SyclRGBA valueDown = bilinear(coords, info);
 
         return sycl::mix(valueUp, valueDown, level-levelf);
     }
@@ -169,6 +178,7 @@ public:
      * @param coords unnormalized xy *Already scaled to particular level*
      * @param level level to sample
      */
+    __attribute__((flatten))
     inline SyclRGBA& operator()(const sycl::uint2& coords, const unsigned int level) const {
         const LevelInfo info = getLevelInfo(level);
         return this->operator()(coords, info);

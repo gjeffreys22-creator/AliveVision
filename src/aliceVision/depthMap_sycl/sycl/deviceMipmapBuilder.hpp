@@ -96,7 +96,7 @@ inline sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl:
                 {
                     for(int i = -downscale; i <= downscale; i++)
                     {
-                        const sycl::float4 sampPix = in_img_acc((coords.convert<int>() * downscale + sycl::int2(i, j)).convert<uint>());
+                        const sycl::float4 sampPix = __readonly_load(&in_img_acc((coords.convert<int>() * downscale + sycl::int2(i, j)).convert<uint>()));
 
                         const float factor = gauss(i) * gauss(j); // domain factor
 
@@ -108,7 +108,7 @@ inline sycl::event sycl_mipmapFirstLevelCopy(const SyclDeviceMemoryPitched<sycl:
             }
             else
             {
-                inPix = in_img_acc(coords);
+                inPix = __readonly_load(&in_img_acc(coords));
             }
 
             // compute output CIELAB
