@@ -161,8 +161,6 @@ void writeDepthSimMapFromTileList(int rc,
                                   const mvsUtils::TileParams& tileParams,
                                   const std::vector<ROI>& tileRoiList,
                                   const std::vector<SyclHostMemoryHeap<sycl::float2, 2>>& in_depthSimMapTiles_hmh,
-                                  std::vector<omp_lock_t> unlockList,
-                                  std::vector<sycl::event> waitList,
                                   int scale,
                                   int step,
                                   const std::string& name = "");

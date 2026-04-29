@@ -161,12 +161,8 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
         getTiles(cam, tiles);
     }
 
-    // events for waiting on individual tiles or entire images
-    std::vector<sycl::event> tileStatuses(nbTiles);
-
-    // locks to ensure we flush host memory buffer to disk before overwriting with next tile
-    std::vector<omp_lock_t> bufferLocks(nbTiles);
-    for(int i = 0; i < nbTiles; i++) omp_init_lock(&bufferLocks.at(i));
+    // keep track of async jobs
+    std::list<std::future<void>> asyncObjects;
 
     // iterate through cameras
     ALICEVISION_LOG_DEBUG(deviceName << ": begining computation");
@@ -196,7 +192,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             if (tile.sgmTCams.empty() || (_depthMapParams.useRefine && tile.refineTCams.empty()))  // no T camera found
             {
                 ALICEVISION_LOG_TRACE(deviceName << ": skipping tile with no T camera");
-                omp_set_lock(&bufferLocks.at(tile.id)); // lock to avoid overwriting data that hasn't been flushed to disk
                 resetDepthSimMap(tileDepthSimMap_hmh);
                 continue;
             }
@@ -229,7 +224,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 {
                     ALICEVISION_LOG_DEBUG(deviceName << ": very low on memory. Clearing image cache and retrying to allocate");
                     // wait on previous tile to finish computation
-                    tileStatuses.at((tile.id - 1) % nbTiles).wait();
+                    queue.wait();
 
                     // clear image cache to free memory
                     _deviceCache.clear(queue);
@@ -251,7 +246,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             // check number of depths
             if (sgmDepthList.getDepths().empty())  // no depth found
             {
-                omp_set_lock(&bufferLocks.at(tile.id)); // lock to avoid overwriting data that hasn't been flushed to disk
                 resetDepthSimMap(tileDepthSimMap_hmh);
                 depthMinMaxPerTile.at(tile.id) = {0.f, 0.f};
                 continue;
@@ -283,23 +277,18 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 refine.refineRc(tile, sgm.getDeviceDepthThicknessMap(), sgm.getDeviceNormalMap(), sycl::event());
 
                 // copy Refine depth/similarity map from device to host
-                omp_set_lock(&bufferLocks.at(tile.id)); // lock to avoid overwriting data that hasn't been flushed to disk
-                // set appropriate event for waiting on the tile
-                tileStatuses.at(tile.id) = tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), sycl::event());
-
+                tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), sycl::event());
             }
             else
             {
                 // copy Sgm depth/similarity map from device to host
-                omp_set_lock(&bufferLocks.at(tile.id)); // lock to avoid overwriting data that hasn't been flushed to disk
-                // set appropriate event for waiting on the tile
-                tileStatuses.at(tile.id) = tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), sycl::event());
+                tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), sycl::event());
             }
 
             // asynchronously free up cache when finished
-#pragma omp task untied default(shared) firstprivate(tileStatuses, tile)
+            asyncObjects.push_back(std::async(std::launch::async, [&, tile] ()
             {
-                yieldwaitOnSYCLEvent(tileStatuses.at(tile.id));
+                queue.wait();
                 // free Sgm R camera
                 _deviceCache.freeMipmapImage(tile.rc, queue);
 
@@ -319,25 +308,29 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                         _deviceCache.freeMipmapImage(tc, queue);
                     }
                 }
-            }
+            }));
         }
 
         // asynchronously write images to disk
-#pragma omp task default(shared) firstprivate(cam, tileStatuses)
+        asyncObjects.push_back(std::async(std::launch::async, [&] ()
         {
             if (_depthMapParams.useRefine)
                 writeDepthSimMapFromTileList(cam, _mp, _tileParams, _tileRoiList,
-                                             depthSimMapPerTile, bufferLocks, tileStatuses,
+                                             depthSimMapPerTile,
                                              _refineParams.scale, _refineParams.stepXY);
             else
                 writeDepthSimMapFromTileList(cam, _mp, _tileParams, _tileRoiList,
-                                             depthSimMapPerTile, bufferLocks, tileStatuses,
+                                             depthSimMapPerTile,
                                              _sgmParams.scale, _sgmParams.stepXY);
 
             if (_depthMapParams.exportTilePattern)
                 exportDepthSimMapTilePatternObj(cam, _mp, _tileRoiList, depthMinMaxPerTile);
-        }
+        }));
     }
+
+    // wait for computation to finish
+    for (const auto& f : asyncObjects) f.wait();
+    ALICEVISION_LOG_TRACE(deviceName << ": finished waiting on computation");
 
     // merge intermediate results tiles if needed and desired
     if (nbTiles > 1 &&
@@ -347,8 +340,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
           )))
     {
         ALICEVISION_LOG_DEBUG(deviceName << ": merging tiles into images");
-        // wait for computation to finish
-        tileStatuses.back().wait();
         // merge tiles if needed and desired
         for (int rc : cams)
         {
@@ -377,20 +368,6 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 }
             }
         }
-    }
-
-    // destroy locks once everyone has finished using them
-#pragma omp task default(shared)
-    {
-        for(int i = 0; i < nbTiles; i++)
-        {
-            // Only the thread that executes the compute() function will set these locks.
-            // Setting it here ensures that no-one will try to unlock it after it has been destroyed
-            omp_set_lock(&bufferLocks.at(i));
-            omp_unset_lock(&bufferLocks.at(i));
-            omp_destroy_lock(&bufferLocks.at(i));
-        }
-        bufferLocks.resize(0);
     }
 }
 

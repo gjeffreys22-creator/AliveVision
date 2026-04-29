@@ -37,18 +37,16 @@ public:
         if (it == _perDevice.end())
         {
             // modification of top level container must be protected by lock
-            omp_set_lock(&_lock);
+            std::lock_guard lkg{_lock};
             it = _perDevice.find(id); // check if another thread has added it in the meantime
             if(it != _perDevice.end())
             {
-                omp_unset_lock(&_lock);
                 return it->second;
             }
             it = _perDevice.emplace(std::piecewise_construct,
                                     std::forward_as_tuple(id),
                                     std::forward_as_tuple(args...)
                                     ).first;
-            omp_unset_lock(&_lock);
         }
 
         // return current class reference
@@ -57,11 +55,11 @@ public:
 
     /**
      * @brief Clear the item associated with the current device
-     * @note Does not synchronize with other threads!
      * @param[in] queue the queue to identify sycl device/context pair
      */
     inline void erase(const sycl::queue& queue)
     {
+        std::lock_guard lkg{_lock};
         // get unique id
         const size_t id = hash_queue(queue);
         _perDevice.erase(id);
@@ -69,12 +67,11 @@ public:
 
 private:
     std::unordered_map<std::size_t, T> _perDevice;  // <sycl::device hash, item>
-    omp_lock_t _lock; // to prevent concurrent modification of the map container
+    std::mutex _lock; // to prevent concurrent modification of the map container
 
 public:
-    // make sure we properly initialize/destroy lock
-    PerDevice() { omp_init_lock(&_lock); }
-    ~PerDevice() { omp_destroy_lock(&_lock); }
+    PerDevice() = default;
+    ~PerDevice() = default;
 };
 
 /*
@@ -84,14 +81,14 @@ public:
 struct SingleDeviceCache
 {
     // ctors and dtors must be public, so that PerDevice can construct them in-place
-    SingleDeviceCache() { omp_init_lock(&lock); }
-    ~SingleDeviceCache() { omp_destroy_lock(&lock); }
+    SingleDeviceCache() = default;
+    ~SingleDeviceCache() = default;
 
 private: // only allow global singleton to actually use a cache instance
     friend class DeviceCache;
 
     std::unordered_map<int, std::pair<DeviceMipmapImage, std::atomic<unsigned int>>> mipmaps_ctd;  //< <camId, <DeviceMipmapImage, nbUsers>> cached device mipmap images
-    omp_lock_t lock; // to prevent concurrent modification of the map container
+    std::mutex _lock; // to prevent concurrent modification of the map container
 };
 
 /**

@@ -33,7 +33,7 @@ class IDeviceJob
  * @param[in,out] devicejob the object that wraps computation (should use IDeviceJob interface)
  * @param[in] nbDevicesToUse the number of devices to use
  */
-void computeOnMultiDevices(const std::vector<int>& cams, IDeviceJob& devicejob, int nbDevicesToUse);
+void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbDevicesToUse);
 
 }  // namespace depthMap_sycl
 }  // namespace aliceVision

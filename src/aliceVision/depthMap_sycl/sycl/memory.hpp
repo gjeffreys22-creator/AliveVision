@@ -333,7 +333,7 @@ template<class Type, unsigned Dim>
 class SyclHostMemoryHeap : public SyclMemorySizeBase<Type, Dim>
 {
     Type* buffer = nullptr;
-    sycl::queue& queue;
+    sycl::queue queue;
 
   public:
     SyclHostMemoryHeap(sycl::queue& queue)
@@ -442,7 +442,7 @@ template<class Type, unsigned Dim>
 class SyclDeviceMemoryPitched : public SyclMemorySizeBase<Type, Dim>
 {
     Type* buffer = nullptr;
-    sycl::queue& queue;
+    sycl::queue queue;
 
   public:
     SyclDeviceMemoryPitched(sycl::queue& queue)
