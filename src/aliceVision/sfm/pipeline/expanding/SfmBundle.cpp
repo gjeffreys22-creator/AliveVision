@@ -10,6 +10,7 @@
 #include <aliceVision/sfm/sfmFilters.hpp>
 #include <aliceVision/sfm/utils/poseFilter.hpp>
 #include <aliceVision/sfm/bundle/BundleAdjustmentCeres.hpp>
+#include <aliceVision/sfm/pipeline/expanding/DistanceWeighting.hpp>
 
 namespace aliceVision {
 namespace sfm {
@@ -119,6 +120,11 @@ bool SfmBundle::initializeIteration(sfmData::SfMData & sfmData, const track::Tra
     else
     {
         sfmData.resetParameterStates();
+    }
+
+    if (_enableObservationsWeighting)
+    {
+        weightObservationsFromDistance(sfmData);
     }
 
     return true;

@@ -52,11 +52,12 @@ class CostIntrinsicsProject : public ceres::CostFunction
         //Here we assume the intrinsics object has been externally updated
         Vec2 pt_est = _intrinsics->project(pth, true);
         const double scale = (_measured.getScale() > 1e-12) ? _measured.getScale() : 1.0;
+        const double weight = sqrt(_measured.getWeight() + 1e-12);
 
         auto test = std::dynamic_pointer_cast<camera::Pinhole>(_intrinsics);
 
-        residuals[0] = (pt_est(0) - _measured.getX()) / scale;
-        residuals[1] = (pt_est(1) - _measured.getY()) / scale;
+        residuals[0] = weight * (pt_est(0) - _measured.getX()) / scale;
+        residuals[1] = weight * (pt_est(1) - _measured.getY()) / scale;
 
         if (jacobians == nullptr)
         {
@@ -64,7 +65,7 @@ class CostIntrinsicsProject : public ceres::CostFunction
         }
 
         size_t params_size = _intrinsics->getParametersSize();
-        double d_res_d_pt_est = 1.0 / scale;
+        double d_res_d_pt_est = weight / scale;
 
         if (jacobians[0] != nullptr)
         {
