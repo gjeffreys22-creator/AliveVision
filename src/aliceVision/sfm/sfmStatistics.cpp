@@ -428,5 +428,48 @@ void computeObservationsLengthsPerView(const sfmData::SfMData& sfmData,
     }
 }
 
+void computeResidualsMedianPerView(const sfmData::SfMData& sfmData, const std::set<IndexT>& specificViews, std::map<IndexT, double> & medianPerView)
+{
+    std::set<IndexT> validViews = sfmData.getValidViews();
+    
+    // Update valid views by intersecting with specificViews
+    if (!specificViews.empty())
+    {
+        std::set<IndexT> filteredValidViews;
+        std::set_intersection(validViews.begin(), validViews.end(), specificViews.begin(), specificViews.end(), std::inserter(filteredValidViews, filteredValidViews.begin()));
+        validViews = std::move(filteredValidViews);
+    }
+
+
+    std::unordered_map<IndexT, std::vector<double>> residualsPerView;
+    for (const auto & [_, landmark] : sfmData.getLandmarks())
+    {
+        const aliceVision::sfmData::Observations& observations = landmark.getObservations();
+        for (const auto & [idView, observation] : observations)
+        {
+            if (validViews.count(idView) == 0)
+            {
+                continue;
+            }
+
+            const sfmData::View& view = sfmData.getView(idView);
+            const aliceVision::geometry::Pose3 pose = sfmData.getPose(view).getTransform();
+            const aliceVision::camera::IntrinsicBase & intrinsic = sfmData.getIntrinsic(view.getIntrinsicId());
+            const Vec2 residual = intrinsic.residual(pose, landmark.getX().homogeneous(), observation.getCoordinates());
+            
+            residualsPerView[idView].push_back(residual.norm());
+        }
+    }
+
+    for (auto & [idView, vec]: residualsPerView)
+    {
+        const auto medianIt2 = vec.begin() + vec.size() / 2;
+        std::nth_element(vec.begin(), medianIt2, vec.end());
+        const double med2 = *medianIt2;
+
+        ALICEVISION_LOG_ERROR(med2);
+    }
+}
+
 }  // namespace sfm
 }  // namespace aliceVision

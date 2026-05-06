@@ -119,5 +119,9 @@ void computeObservationsLengthsPerView(const sfmData::SfMData& sfmData,
                                        std::vector<double>& nbResidualsPerViewFirstQuartile,
                                        std::vector<double>& nbResidualsPerViewThirdQuartile);
 
+void computeResidualsMedianPerView(const sfmData::SfMData& sfmData,
+                                const std::set<IndexT>& specificViews,
+                                std::map<IndexT, double> & medianPerView);
+
 }  // namespace sfm
 }  // namespace aliceVision

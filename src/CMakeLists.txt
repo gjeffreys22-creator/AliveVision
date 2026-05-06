@@ -216,6 +216,7 @@ set(CMAKE_MODULE_PATH
     ${CMAKE_MODULE_PATH} ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(OFA/OptimizeForArchitecture)
 OptimizeForArchitecture()
+
 set(ALICEVISION_HAVE_SSE 0 CACHE BOOL "SSE2 is available" FORCE)
 if (USE_SSE2 OR TARGET_ARCHITECTURE STREQUAL "native")
     if (MSVC AND NOT ${CMAKE_CL_64})
@@ -503,18 +504,6 @@ if (ALICEVISION_BUILD_SFM)
     endif()
 endif()
 
-# ==============================================================================
-# Flann
-# ==============================================================================
-if (ALICEVISION_BUILD_SFM)
-    find_package(magma CONFIG REQUIRED)
-
-    if (TARGET magma::magma)
-        set(MAGMA_LIBRARIES magma::magma)
-    else()
-        message(FATAL_ERROR "MAGMA can not be found")
-    endif()
-endif()
 
 # ==============================================================================
 # CoinUtils, Clp, Osi
@@ -851,6 +840,20 @@ if (ALICEVISION_BUILD_SFM)
     endif()
 endif()
 
+# ==============================================================================
+# Magma
+# ==============================================================================
+if (ALICEVISION_BUILD_SFM)
+    if (ALICEVISION_HAVE_CUDA)
+        find_package(magma CONFIG REQUIRED)
+
+        if (TARGET magma::magma)
+            set(MAGMA_LIBRARIES magma::magma)
+        else()
+            message(FATAL_ERROR "MAGMA can not be found")
+        endif()
+    endif()
+endif()
 
 # ==============================================================================
 # Include directories

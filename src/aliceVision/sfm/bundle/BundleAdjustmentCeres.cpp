@@ -245,9 +245,6 @@ void BundleAdjustmentCeres::addExtrinsicsToProblem(const sfmData::SfMData& sfmDa
         double* poseBlockPtr = poseBlock.data();
         problem.AddParameterBlock(poseBlockPtr, 6);
 
-        // add pose parameter to the all parameters blocks pointers list
-        _allParametersBlocks.push_back(poseBlockPtr);
-
         // keep the camera extrinsics constants
         if (cameraPose.isLocked() || isConstant || (!refineTranslation && !refineRotation))
         {
@@ -391,9 +388,6 @@ void BundleAdjustmentCeres::addIntrinsicsToProblem(const sfmData::SfMData& sfmDa
         intrinsicBlock = intrinsicPtr->getParameters();
         double* intrinsicBlockPtr = intrinsicBlock.data();
         problem.AddParameterBlock(intrinsicBlockPtr, intrinsicBlock.size());
-
-        // add intrinsic parameter to the all parameters blocks pointers list
-        _allParametersBlocks.push_back(intrinsicBlockPtr);
 
         // keep the camera intrinsic constant
         if (intrinsicPtr->isLocked() || !refineIntrinsics || intrinsicPtr->getState() == EEstimatorParameterState::CONSTANT)
@@ -579,9 +573,6 @@ void BundleAdjustmentCeres::addLandmarksToProblem(const sfmData::SfMData& sfmDat
         problem.AddParameterBlock(landmarkBlockPtr, sizeLandmark);
 
         double* fakeDistortionBlockPtr = &_fakeDistortionBlock;
-
-        // add landmark parameter to the all parameters blocks pointers list
-        _allParametersBlocks.push_back(landmarkBlockPtr);
 
         // iterate over 2D observation associated to the 3D landmark
         for (const auto& [viewId, observation] : landmark.getObservations())
@@ -1083,7 +1074,6 @@ void BundleAdjustmentCeres::resetProblem()
 {
     _statistics = Statistics();
 
-    _allParametersBlocks.clear();
     _posesBlocks.clear();
     _intrinsicsBlocks.clear();
     _landmarksBlocks.clear();
@@ -1220,10 +1210,12 @@ void BundleAdjustmentCeres::updateFromSolution(sfmData::SfMData& sfmData, ERefin
     }
 }
 
-void BundleAdjustmentCeres::createJacobian(const sfmData::SfMData& sfmData, ERefineOptions refineOptions, ceres::CRSMatrix& jacobian)
+void BundleAdjustmentCeres::createJacobian(const sfmData::SfMData& sfmData, ceres::CRSMatrix& jacobian, std::map<IndexT, size_t> & poseToPosition, std::map<IndexT, size_t> & landmarkToPosition)
 {
     std::vector<ceres::ResidualBlockId> landmarksBlockIds;
     std::vector<ceres::ResidualBlockId> temporalConstraintBlockIds;
+
+    BundleAdjustment::ERefineOptions refineOptions = BundleAdjustment::REFINE_ROTATION | BundleAdjustment::REFINE_TRANSLATION | BundleAdjustment::REFINE_STRUCTURE;
 
     // create problem
     ceres::Problem::Options problemOptions;
@@ -1231,10 +1223,36 @@ void BundleAdjustmentCeres::createJacobian(const sfmData::SfMData& sfmData, ERef
     ceres::Problem problem(problemOptions);
     createProblem(sfmData, refineOptions, problem, landmarksBlockIds, temporalConstraintBlockIds);
 
+    
+    std::vector<double*> allParametersBlocks;
+    for (auto & [id, ptr] : _posesBlocks)
+    {
+        if (problem.IsParameterBlockConstant(ptr.data()))
+        {
+            continue;
+        }
+
+        poseToPosition[id] = allParametersBlocks.size();
+        allParametersBlocks.push_back(ptr.data());
+    }
+
+    for (auto & [id, ptr] : _landmarksBlocks)
+    {
+        if (problem.IsParameterBlockConstant(ptr.data()))
+        {
+            continue;
+        }
+
+        landmarkToPosition[id] = allParametersBlocks.size();
+        allParametersBlocks.push_back(ptr.data());
+    }
+    
+
+
     // configure Jacobian engine
     double cost = 0.0;
     ceres::Problem::EvaluateOptions evalOpt;
-    evalOpt.parameter_blocks = _allParametersBlocks;
+    evalOpt.parameter_blocks = allParametersBlocks;
     evalOpt.num_threads = 8;
     evalOpt.apply_loss_function = true;
 
