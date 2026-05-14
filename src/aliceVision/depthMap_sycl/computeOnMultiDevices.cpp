@@ -46,8 +46,8 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
             })));
 #endif
 
-    for (sycl::device d : devices)
-            ALICEVISION_LOG_DEBUG("Found possible device: " << d.get_info<sycl::info::device::name>());
+    for (const sycl::device& d : devices)
+        ALICEVISION_LOG_DEBUG("Found possible device: " << d.get_info<sycl::info::device::name>());
 
     const int nbDevices = devices.size();
     if (nbDevices == 0) ALICEVISION_LOG_ERROR("Could not find a suitable device for computation."); // shouldn't ever happen
@@ -57,7 +57,7 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
     if (nbDevicesToUse == 0)
     {
         // Use the user specified limit on the number of Devices to use
-        nbDevicesToUse = nbDevices;
+        nbDevicesToUse = nbDevices == 2 ? 1 /* exactly two devices means one host CPU and one accelerator device */ : nbDevices;
     }
 
     if (nbDevicesToUse == 1)
@@ -86,7 +86,6 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
             {
                 ALICEVISION_LOG_DEBUG("CPU thread " << cpuThreadId << " (of " << nbDevices << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
 
-                sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()});
                 uint thread_finished = 0;
 
                 cams_lock.lock();
