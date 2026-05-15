@@ -479,7 +479,7 @@ sycl::event sycl_depthSimMapOptimizeGradientDescent(SyclDeviceMemoryPitched<sycl
     const sycl::float2 invLevelSize = 1.f / levelSize.convert<float>();
 
     // initialize depth/sim map optimized with SGM depth/pixSize map
-    prerequisite = out_optimizeDepthSimMap_dmp.copyFrom(in_sgmDepthPixSizeMap_dmp, prerequisite);
+    prerequisite = out_optimizeDepthSimMap_dmp.copyFrom(in_sgmDepthPixSizeMap_dmp, queue, prerequisite);
 
     // Constants
     const int stepXY = refineParams.stepXY;

@@ -106,7 +106,7 @@ sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl
         _depths_hmh(i) = tileDepthList.getDepths()[i];
 
     // copy rc depth data in device memory
-    sycl::event copyDepthData = _depths_dmp.copyFrom(_depths_hmh, prerequisite);
+    sycl::event copyDepthData = _depths_dmp.copyFrom(_depths_hmh, _queue, prerequisite);
 
     // compute best sim and second best sim volumes
     sycl::event computeVolume = computeSimilarityVolumes(tile, tileDepthList, copyDepthData);
@@ -125,7 +125,7 @@ sycl::event Sgm::sgmRc(const Tile& tile, const SgmDepthList& tileDepthList, sycl
     else
     {
         // best sim volume is normally reuse to put optimized similarity
-        optimizeVolume = _volumeBestSim_dmp.copyFrom(_volumeSecBestSim_dmp, computeVolume);
+        optimizeVolume = _volumeBestSim_dmp.copyFrom(_volumeSecBestSim_dmp, _queue, computeVolume);
     }
 
     // export intermediate volume information (if requested by user)
@@ -195,7 +195,7 @@ sycl::event Sgm::computeSimilarityVolumes(const Tile& tile, const SgmDepthList& 
     DeviceCache& deviceCache = DeviceCache::getInstance();
 
     // get R device mipmap image from cache
-    const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue);
+    const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue.get_device());
 
     // construct R image params
     const CameraParams rcParams = getCameraParameters(tile.rc, _sgmParams.scale, _mp);
@@ -211,7 +211,7 @@ sycl::event Sgm::computeSimilarityVolumes(const Tile& tile, const SgmDepthList& 
         const Range tcDepthRange(firstDepth, lastDepth);
 
         // get T device mipmap image from cache
-        const DeviceMipmapImage& tcDeviceMipmapImage = deviceCache.requestMipmapImage(tc, _mp, _queue);
+        const DeviceMipmapImage& tcDeviceMipmapImage = deviceCache.requestMipmapImage(tc, _mp, _queue.get_device());
 
         // construct T image params
         const CameraParams tcParams = getCameraParameters(tc, _sgmParams.scale, _mp);
@@ -263,7 +263,7 @@ sycl::event Sgm::optimizeSimilarityVolume(const Tile& tile, const SgmDepthList& 
 
     // get R device mipmap image from cache
     DeviceCache& deviceCache = DeviceCache::getInstance();
-    const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue);
+    const DeviceMipmapImage& rcDeviceMipmapImage = deviceCache.requestMipmapImage(tile.rc, _mp, _queue.get_device());
 
     sycl::event finished = sycl_volumeOptimize(
                         _volumeBestSim_dmp,     // output volume (reuse best sim to put optimized similarity)
@@ -353,7 +353,7 @@ void Sgm::exportVolumeInformation(const Tile& tile,
 
     // copy device similarity volume to host memory
     SyclHostMemoryHeap<TSim, 3> volumeSim_hmh(in_volume_dmp.getSize(), _queue);
-    volumeSim_hmh.copyFrom(in_volume_dmp, prerequisite).wait();
+    volumeSim_hmh.copyFrom(in_volume_dmp, _queue, prerequisite).wait();
 
     if (_sgmParams.exportIntermediateVolumes)
     {

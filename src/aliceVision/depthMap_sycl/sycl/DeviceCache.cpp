@@ -9,13 +9,13 @@
 #include <aliceVision/system/Logger.hpp>
 #include <aliceVision/depthMap_sycl/sycl/CameraParams.hpp>
 #include <aliceVision/depthMap_sycl/sycl/matrix.hpp>
+#include <aliceVision/depthMap_sycl/depthMapUtils.hpp>
 
 namespace aliceVision {
 namespace depthMap_sycl {
 
-size_t hash_queue(const sycl::queue& queue) {
-    // get sycl objects
-    const sycl::device& device = queue.get_device();
+size_t hash_device(const sycl::device& device) {
+    // get platform
     const sycl::platform& platform = device.get_platform();
 
     // hasher objects
@@ -37,10 +37,10 @@ void DeviceCache::addMipmapImage(int camId,
 {
     if (not allocSuccess) return;
     // Used for debug messages
-    const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
+    const auto deviceName = getDeviceName(queue.get_device());
 
     // get current device cache
-    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue);
+    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue.get_device());
 
     // get view id for logs
     const IndexT viewId = mp.getViewId(camId);
@@ -66,7 +66,7 @@ void DeviceCache::addMipmapImage(int camId,
     if(not allocSuccess) return;
 
     // copy image from imageCache to SYCL device-side image buffer
-    img_dmp.copyFrom(*img, sycl::event()).wait();
+    img_dmp.copyFrom(*img, queue, sycl::event()).wait();
 
     ALICEVISION_LOG_TRACE(deviceName << ": Building mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 
@@ -84,10 +84,10 @@ void DeviceCache::addMipmapImage(int camId,
     ALICEVISION_LOG_TRACE(deviceName << ": Built mipmap image in device memory (id: " << camId << ", view id: " << viewId << ").");
 }
 
-const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::queue& queue)
+const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::device& device)
 {
     // get current device cache
-    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue);
+    SingleDeviceCache& currentDeviceCache = getOrConstruct(device);
 
     // get view id for logs
     const IndexT viewId = mp.getViewId(camId);
@@ -103,10 +103,10 @@ const DeviceMipmapImage& DeviceCache::requestMipmapImage(int camId, const mvsUti
     return mipmap_ctd->second.first;
 }
 
-void DeviceCache::freeMipmapImage(int camId, sycl::queue& queue)
+void DeviceCache::freeMipmapImage(int camId, const sycl::device& device)
 {
     // get current device cache
-    SingleDeviceCache& currentDeviceCache = getOrConstruct(queue);
+    SingleDeviceCache& currentDeviceCache = getOrConstruct(device);
 
     // check if the mipmap image is in the cache
     std::lock_guard lkg{currentDeviceCache._lock};

@@ -14,11 +14,9 @@
 #include <aliceVision/depthMap_sycl/depthMapUtils.hpp>
 #include <aliceVision/depthMapCommon/DepthMapParams.hpp>
 #include <aliceVision/depthMap_sycl/SgmDepthList.hpp>
-#include <aliceVision/depthMap_sycl/Sgm.hpp>
-#include <aliceVision/depthMap_sycl/Refine.hpp>
 #include <aliceVision/depthMap_sycl/sycl/PatchPattern.hpp>
 
-#define ALICEVISION_DEPTHMAP_MAX_ALLOC_RETRIES 2
+#define ALICEVISION_DEPTHMAP_MAX_ALLOC_RETRIES 8
 
 namespace aliceVision {
 namespace depthMap_sycl {
@@ -52,6 +50,67 @@ DepthMapEstimator::DepthMapEstimator(const mvsUtils::MultiViewParams& mp,
     ALICEVISION_LOG_INFO("Refine parameters:" << std::endl
                                               << "\t- scale: " << _refineParams.scale << std::endl
                                               << "\t- stepXY: " << _refineParams.stepXY);
+}
+
+DepthMapEstimator::ComputeObject& DepthMapEstimator::ComputeObjectBuffer::getComputeObject(
+                                const mvsUtils::MultiViewParams& mp,
+                                const mvsUtils::TileParams& tileParams,
+                                const depthMapCommon::SgmParams& sgmParams,
+                                const depthMapCommon::RefineParams& refineParams,
+                                const bool constructRefine,
+                                const bool computeDepthSimMap,
+                                const bool computeNormalMap,
+                                const sycl::device& device)
+{
+    // keep track of object with least users, in case (due to memory pressure) we need to return an object already in use
+    ComputeObject* leastUserObj = nullptr;
+
+    // try to use existing objects
+    containerLock.lock_shared();
+    for(auto& obj : objects)
+    {
+        if(obj.lock.try_lock()) { obj.users++; return obj; }
+        else if(leastUserObj == nullptr || obj.users < leastUserObj->users) leastUserObj = &obj;
+    }
+    containerLock.unlock_shared();
+
+    // try to construct new object
+    {
+        std::unique_lock lkg(containerLock);
+        ComputeObject* returnObj = nullptr;
+        bool allocationSuccess = true;
+
+        sycl::queue queue = constructQueue(device);
+
+        if(constructRefine) returnObj = &objects.emplace_back(
+            queue,
+            std::forward_as_tuple(mp, tileParams, sgmParams, computeDepthSimMap, computeNormalMap, allocationSuccess, queue),
+            std::forward_as_tuple(std::in_place, mp, tileParams, refineParams, allocationSuccess, queue)
+        );
+        else returnObj = &objects.emplace_back(
+            queue,
+            std::forward_as_tuple(mp, tileParams, sgmParams, computeDepthSimMap, computeNormalMap, allocationSuccess, queue),
+            std::forward_as_tuple(std::nullopt)
+        );
+
+        if(allocationSuccess) { returnObj->users++; returnObj->lock.lock(); return *returnObj; }
+        else
+        {
+            // delete the stale object
+            objects.pop_back();
+            if(objects.size() == 0)
+            {
+                // failure state: can't allocate a single set of compute objects
+                const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
+                ALICEVISION_THROW_ERROR(deviceName << ": Not enough memory to compute a single tile!");
+            }
+        }
+    }
+
+    // use existing object
+    leastUserObj->users++;
+    leastUserObj->lock.lock();
+    return *leastUserObj;
 }
 
 void DepthMapEstimator::getTiles(const int cam, std::vector<Tile>& tiles)
@@ -92,20 +151,13 @@ void DepthMapEstimator::getTiles(const int cam, std::vector<Tile>& tiles)
             t.sgmTCams = tCams;
             t.refineTCams = tCams;
         }
-
-        // "warm up" host cache
-        if (_depthMapParams.useRefine && (t.refineTCams.size() > t.sgmTCams.size())) _ic.refreshImages_async(t.refineTCams);
-        else _ic.refreshImages_async(t.sgmTCams);
     }
-    _ic.refreshImage_async(cam);
 }
 
-void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams)
+void DepthMapEstimator::compute(const sycl::device& device, const std::vector<int>& cams)
 {
-    // "warm up" cpu cache
-    _ic.refreshImages_async(cams);
     // Used for debug messages
-    const auto deviceName = queue.get_device().get_info<sycl::info::device::name>();
+    const auto deviceName = getDeviceName(device);
 
     // constants
     //const bool hasRcSameDownscale = (_sgmParams.scale == _refineParams.scale);  // we only need one camera params per image
@@ -129,26 +181,30 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     // porting note: we are replacing CUDA constant memory with SYCL specialization constants
 
     // Sgm and refine objects for computation
-    bool success = true;
-    Sgm sgm{_mp, _tileParams, _sgmParams, !_depthMapParams.useRefine, _refineParams.useSgmNormalMap, success, queue};
-    std::optional<Refine> refineOpt;
-    if(_depthMapParams.useRefine) refineOpt.emplace(_mp, _tileParams, _refineParams, success, queue);
-    if (!success) ALICEVISION_THROW_ERROR(deviceName << ": Not enough device memory to compute a single tile!");
+    ComputeObjectBuffer& objBuffer = _objectBuffers.getOrConstruct(device);
 
     // allocate final deth/similarity map tile list in host memory
-    ALICEVISION_LOG_DEBUG(deviceName <<": Allocating final deth/similarity map tile list in host memory");
+    ALICEVISION_LOG_DEBUG(deviceName <<": Allocating final depth/similarity map tile list in host memory");
     std::vector<SyclHostMemoryHeap<sycl::float2, 2>> depthSimMapPerTile{};
     std::vector<std::pair<float, float>> depthMinMaxPerTile(nbTiles);
 
-    depthSimMapPerTile.reserve(nbTiles);
-    for (int j = 0; j < nbTiles; ++j)
     {
-        auto& ref = depthSimMapPerTile.emplace_back(queue);
-        if (_depthMapParams.useRefine)
-            ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _refineParams.scale * _refineParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _refineParams.scale * _refineParams.stepXY)));
-        else  // final depth/similarity map is SGM only
-            ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _sgmParams.scale * _sgmParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _sgmParams.scale * _sgmParams.stepXY)));
+        // dummy queue for allocation
+        sycl::queue queue = constructQueue(device);
+
+        depthSimMapPerTile.reserve(nbTiles);
+        for (int j = 0; j < nbTiles; ++j)
+        {
+            auto& ref = depthSimMapPerTile.emplace_back(queue);
+            if (_depthMapParams.useRefine)
+                ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _refineParams.scale * _refineParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _refineParams.scale * _refineParams.stepXY)));
+            else  // final depth/similarity map is SGM only
+                ref.allocate(SyclSize<2>(divideRoundUp(_tileParams.bufferWidth, _sgmParams.scale * _sgmParams.stepXY), divideRoundUp(_tileParams.bufferHeight, _sgmParams.scale * _sgmParams.stepXY)));
+        }
     }
+
+    // locks to protect above memory from being overwritten until it is flushed
+    std::vector<std::mutex> bufferPerTileLocks(nbTiles);
 
     // allocate and compute tile metadata list
     std::vector<std::vector<Tile>> tilesPerCamera(cams.size());
@@ -161,20 +217,27 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
         getTiles(cam, tiles);
     }
 
-    // keep track of async jobs
-    std::list<std::future<void>> asyncObjects;
+    // keep track of state of last camera
+    std::optional<std::future<void>> asyncObject;
+
+    // keep trak of state of tiles
+    std::vector<std::shared_future<void>> tileStatuses(nbTiles);
+
+    // dump for futures (their destructor blocks for task to finish)
+    std::list<std::future<void>> futures;
 
     // iterate through cameras
     ALICEVISION_LOG_DEBUG(deviceName << ": begining computation");
     for(int i = 0; i < cams.size(); i++)
     {
-        const int cam = cams.at(i);
+        const int& cam = cams.at(i);
         std::vector<Tile>& tiles = tilesPerCamera.at(i);
 
         ALICEVISION_LOG_TRACE(deviceName << ": computing camera id " << cam);
         // dispatch as many tiles as possible with current memory
-        for(Tile& tile : tiles)
+        for(Tile& tile : tiles) tileStatuses.at(tile.id) = std::async(std::launch::async, [&, tileStatuses] ()
         {
+            if(tileStatuses.at(tile.id).valid()) tileStatuses.at(tile.id).wait(); // finish tile of previous camera before continueing
             ALICEVISION_LOG_TRACE(deviceName << ": computing tile of camera id " << tile.rc << " with tile id " << tile.id);
 
             // do not compute empty ROI
@@ -182,7 +245,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             if (tile.roi.isEmpty())
             {
                 ALICEVISION_LOG_TRACE(deviceName << ": skipping empty tile");
-                continue;
+                return;
             }
 
             // get tile result depth/similarity map in host memory
@@ -192,9 +255,16 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             if (tile.sgmTCams.empty() || (_depthMapParams.useRefine && tile.refineTCams.empty()))  // no T camera found
             {
                 ALICEVISION_LOG_TRACE(deviceName << ": skipping tile with no T camera");
+                bufferPerTileLocks.at(tile.id).lock(); // make sure we have flushed memory
                 resetDepthSimMap(tileDepthSimMap_hmh);
-                continue;
+                return;
             }
+
+            // get compute objects for computing this tile
+            ComputeObject& compObj = objBuffer.getComputeObject(_mp, _tileParams, _sgmParams, _refineParams, _depthMapParams.useRefine, !_depthMapParams.useRefine, _refineParams.useSgmNormalMap, device);
+            sycl::queue& queue = compObj.queue;
+            Sgm& sgm = compObj.sgm;
+            std::optional<Refine>& refineOpt = compObj.refineOpt;
 
             // Track how many times we try to allocate images
             int retryAlloc = ALICEVISION_DEPTHMAP_MAX_ALLOC_RETRIES;
@@ -222,12 +292,9 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
 
                 if(!success)
                 {
-                    ALICEVISION_LOG_DEBUG(deviceName << ": very low on memory. Clearing image cache and retrying to allocate");
-                    // wait on previous tile to finish computation
-                    queue.wait();
-
-                    // clear image cache to free memory
-                    _deviceCache.clear(queue);
+                    ALICEVISION_LOG_DEBUG(deviceName << ": very low on memory. Trying to reclaim");
+                    // wait on a previous tile to finish computation
+                    tileStatuses.at((tile.id - retryAlloc) % nbTiles).wait();
 
                     retryAlloc--;
                     if (retryAlloc <= 0) ALICEVISION_THROW_ERROR(deviceName << ": Not enough device memory to hold all camera views for a single tile");
@@ -246,9 +313,10 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
             // check number of depths
             if (sgmDepthList.getDepths().empty())  // no depth found
             {
+                bufferPerTileLocks.at(tile.id).lock(); // make sure we have flushed memory
                 resetDepthSimMap(tileDepthSimMap_hmh);
                 depthMinMaxPerTile.at(tile.id) = {0.f, 0.f};
-                continue;
+                return;
             }
 
             // remove T cameras with no depth found.
@@ -277,27 +345,35 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                 refine.refineRc(tile, sgm.getDeviceDepthThicknessMap(), sgm.getDeviceNormalMap(), sycl::event());
 
                 // copy Refine depth/similarity map from device to host
-                tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), sycl::event());
+                bufferPerTileLocks.at(tile.id).lock(); // make sure we have flushed memory
+                tileDepthSimMap_hmh.copyFrom(refine.getDeviceDepthSimMap(), queue, sycl::event());
             }
             else
             {
                 // copy Sgm depth/similarity map from device to host
-                tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), sycl::event());
+                bufferPerTileLocks.at(tile.id).lock(); // make sure we have flushed memory
+                tileDepthSimMap_hmh.copyFrom(sgm.getDeviceDepthSimMap(), queue, sycl::event());
             }
 
-            // asynchronously free up cache when finished
-            asyncObjects.push_back(std::async(std::launch::async, [&, tile] ()
+            ALICEVISION_LOG_TRACE(deviceName << ": freeing compute objects for tile " << tile.id);
+            compObj.release(); // let another tile be computed with this set of objects
+
+            // wait on computation before exiting
+            ALICEVISION_LOG_TRACE(deviceName << ": waiting for computation of tile " << tile.id);
+            queue.wait();
+
+            // free up cache when finished
+            futures.emplace_back(std::async(std::launch::async, [&] ()
             {
-                queue.wait();
                 // free Sgm R camera
-                _deviceCache.freeMipmapImage(tile.rc, queue);
+                _deviceCache.freeMipmapImage(tile.rc, device);
 
                 ALICEVISION_LOG_TRACE(deviceName << ": freeing images for tile " << tile.id);
 
                 // free Sgm T cameras to Device cache
                 for (const int tc : tile.sgmTCams)
                 {
-                    _deviceCache.freeMipmapImage(tc, queue);
+                    _deviceCache.freeMipmapImage(tc, device);
                 }
 
                 if (_depthMapParams.useRefine)
@@ -305,22 +381,29 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
                     // add Refine T cameras to Device cache
                     for (const int tc : tile.refineTCams)
                     {
-                        _deviceCache.freeMipmapImage(tc, queue);
+                        _deviceCache.freeMipmapImage(tc, device);
                     }
                 }
             }));
+        });
+
+        // only have at most two cameras computing at the same time
+        if (asyncObject.has_value())
+        {
+            ALICEVISION_LOG_TRACE(deviceName << ": holding for completion of previous camera");
+            asyncObject.value().wait();
         }
 
         // asynchronously write images to disk
-        asyncObjects.push_back(std::async(std::launch::async, [&] ()
+        asyncObject.emplace(std::async(std::launch::async, [&, tileStatuses] ()
         {
             if (_depthMapParams.useRefine)
                 writeDepthSimMapFromTileList(cam, _mp, _tileParams, _tileRoiList,
-                                             depthSimMapPerTile,
+                                             depthSimMapPerTile, bufferPerTileLocks, tileStatuses,
                                              _refineParams.scale, _refineParams.stepXY);
             else
                 writeDepthSimMapFromTileList(cam, _mp, _tileParams, _tileRoiList,
-                                             depthSimMapPerTile,
+                                             depthSimMapPerTile, bufferPerTileLocks, tileStatuses,
                                              _sgmParams.scale, _sgmParams.stepXY);
 
             if (_depthMapParams.exportTilePattern)
@@ -329,7 +412,7 @@ void DepthMapEstimator::compute(sycl::queue& queue, const std::vector<int>& cams
     }
 
     // wait for computation to finish
-    for (const auto& f : asyncObjects) f.wait();
+    asyncObject.value().wait();
     ALICEVISION_LOG_TRACE(deviceName << ": finished waiting on computation");
 
     // merge intermediate results tiles if needed and desired

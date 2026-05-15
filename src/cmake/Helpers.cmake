@@ -50,6 +50,9 @@ function(alicevision_add_library library_name)
 
     if (LIBRARY_USE_SYCL)
         add_sycl_to_target(TARGET ${library_name} SOURCES ${LIBRARY_SOURCES})
+        if(CMAKE_COMPILER_IS_GNUCXX)
+          target_link_options(${library_name} PUBLIC "-lomp")
+        endif()
     endif()
 
     if (LIBRARY_HEADER_ONLY)

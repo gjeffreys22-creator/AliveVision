@@ -13,17 +13,6 @@
 #include <aliceVision/depthMap_sycl/sycl/planeSweeping/similarity.hpp>
 #include <aliceVision/depthMap_sycl/sycl/memory.hpp>
 
-static auto async_handler_object = [] (sycl::exception_list exceptions) {
-  for (auto e : exceptions) {
-    try {
-      std::rethrow_exception(e);
-    } catch (sycl::exception const &e) {
-        ALICEVISION_LOG_INFO("Caught asynchronous SYCL exception " << e.code() << ": \""
-                             << e.what() << "\" Warning: Only allocation faliures will dealt with!");
-    }
-  }
-};
-
 namespace aliceVision {
 namespace depthMap_sycl {
 
@@ -50,7 +39,7 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
         ALICEVISION_LOG_DEBUG("Found possible device: " << d.get_info<sycl::info::device::name>());
 
     const int nbDevices = devices.size();
-    if (nbDevices == 0) ALICEVISION_LOG_ERROR("Could not find a suitable device for computation."); // shouldn't ever happen
+    if (nbDevices == 0) [[unlikely]] ALICEVISION_LOG_ERROR("Could not find a suitable device for computation."); // shouldn't ever happen
 
     ALICEVISION_LOG_INFO("Number of compute devices: " << nbDevices);
 
@@ -64,8 +53,7 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
     {
         const sycl::device& device = devices[0];
         ALICEVISION_LOG_INFO("Using device " << device.get_info<sycl::info::device::name>());
-        sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()});
-        devicejob.compute(queue, cams);
+        devicejob.compute(device, cams);
     }
     else
     {
@@ -84,7 +72,7 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
                ALICEVISION_LOG_DEBUG("Ignoring host cpu device as it needs to handle i/o and dispatch");
             else
             {
-                ALICEVISION_LOG_DEBUG("CPU thread " << cpuThreadId << " (of " << nbDevices << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
+                ALICEVISION_LOG_DEBUG("CPU thread " << cpuThreadId << " (of " << nbDevicesToUse << ") uses device " << deviceId << " with name " << device.get_info<sycl::info::device::name>());
 
                 uint thread_finished = 0;
 
@@ -101,9 +89,7 @@ void computeOnMultiDevices(std::vector<int> cams, IDeviceJob& devicejob, int nbD
                     cams.pop_back();
                     cams_lock.unlock();
 
-                    sycl::queue queue = sycl::queue(device, async_handler_object, {sycl::property::queue::in_order()});
-                    devicejob.compute(queue, std::vector{cam});
-                    queue.wait();
+                    devicejob.compute(device, std::vector{cam});
 
                     thread_finished++;
                     global_finished++;

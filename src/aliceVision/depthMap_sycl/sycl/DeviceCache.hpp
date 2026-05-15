@@ -13,7 +13,7 @@
 namespace aliceVision {
 namespace depthMap_sycl {
 
-size_t hash_queue(const sycl::queue& queue);
+size_t hash_device(const sycl::device& device);
 
 template<typename T>
 class PerDevice
@@ -21,14 +21,14 @@ class PerDevice
 public:
     /**
      * @brief If the item associated with the device is already initialized, return it. Otherwise, construct it in-place
-     * @param[in] queue the queue to identify sycl device/context pair
+     * @param[in] device the device to identify sycl device/context pair
      * @param[in] args any arguments to pass to the constructor of the item (can be omitted)
      */
     template<typename... Args>
-    inline T& getOrConstruct(const sycl::queue& queue, Args&&... args)
+    inline T& getOrConstruct(const sycl::device& device, Args&&... args)
     {
         // get unique id
-        const size_t id = hash_queue(queue);
+        const size_t id = hash_device(device);
 
         // find the current SingleDeviceCache
         auto it = _perDevice.find(id);
@@ -57,11 +57,11 @@ public:
      * @brief Clear the item associated with the current device
      * @param[in] queue the queue to identify sycl device/context pair
      */
-    inline void erase(const sycl::queue& queue)
+    inline void erase(const sycl::device& device)
     {
         std::lock_guard lkg{_lock};
         // get unique id
-        const size_t id = hash_queue(queue);
+        const size_t id = hash_device(device);
         _perDevice.erase(id);
     }
 
@@ -113,9 +113,9 @@ class DeviceCache : private PerDevice<SingleDeviceCache>
     /**
      * @brief Clear the current device cache.
      * @note Does not synchronize with other threads!
-     * @param[in] queue the queue to identify sycl device/context pair
+     * @param[in] device the device to identify sycl device/context pair
      */
-    inline void clear(const sycl::queue& queue) { erase(queue); };
+    inline void clear(const sycl::device& device) { erase(device); };
 
     /**
      * @brief Add a mipmap image in current device cache.
@@ -138,18 +138,18 @@ class DeviceCache : private PerDevice<SingleDeviceCache>
      * @brief Request a mipmap image in current device cache.
      * @param[in] camId the camera index in the ImagesCache / MultiViewParams
      * @param[in] mp the multi-view parameters
-     * @param[in] queue the queue to identify sycl device/context pair
+     * @param[in] device the device to identify sycl device/context pair
      * @return DeviceMipmapImage
      */
-    const DeviceMipmapImage& requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::queue& queue);
+    const DeviceMipmapImage& requestMipmapImage(int camId, const mvsUtils::MultiViewParams& mp, const sycl::device& device);
 
     /**
      * @brief Reduce user count of a MipmapImage, and free it's memory if it has no users
      * @param[in] camId the camera index in the ImagesCache / MultiViewParams
-     * @param[in] queue the queue to identify sycl device/context pair
+     * @param[in] device the device to identify sycl device/context pair
      * @return DeviceMipmapImage
      */
-    void freeMipmapImage(int camId, sycl::queue& queue);
+    void freeMipmapImage(int camId, const sycl::device& device);
 
   private:
     // private members
