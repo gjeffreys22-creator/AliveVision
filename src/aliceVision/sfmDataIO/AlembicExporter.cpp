@@ -16,6 +16,7 @@
 
 #include <numeric>
 #include <filesystem>
+#include <cmath>
 
 namespace fs = std::filesystem;
 
@@ -66,7 +67,7 @@ struct AlembicExporter::DataImpl
                    const sfmData::View& view,
                    const sfmData::CameraPose* pose = nullptr,
                    std::shared_ptr<camera::IntrinsicBase> intrinsic = nullptr,
-                   const Vec6* uncertainty = nullptr,
+                   const sfmData::PoseUncertainty* uncertainty = nullptr,
                    const sfmData::ImageGroup * imageGroup = nullptr,
                    Alembic::Abc::OObject* parent = nullptr);
 
@@ -95,7 +96,7 @@ void AlembicExporter::DataImpl::addCamera(const std::string& name,
                                           const sfmData::View& view,
                                           const sfmData::CameraPose* pose,
                                           std::shared_ptr<camera::IntrinsicBase> intrinsic,
-                                          const Vec6* uncertainty,
+                                          const sfmData::PoseUncertainty* uncertainty,
                                           const sfmData::ImageGroup * imageGroup,
                                           Alembic::Abc::OObject* parent)
 {
@@ -301,8 +302,8 @@ void AlembicExporter::DataImpl::addCamera(const std::string& name,
 
     if (uncertainty)
     {
-        std::vector<double> uncertaintyParams(uncertainty->data(), uncertainty->data() + 6);
-        ODoubleArrayProperty mvg_uncertaintyParams(userProps, "mvg_uncertaintyEigenValues");
+        std::vector<double> uncertaintyParams(uncertainty->data(), uncertainty->data() + 36);
+        ODoubleArrayProperty mvg_uncertaintyParams(userProps, "mvg_uncertaintyMatrix");
         mvg_uncertaintyParams.set(uncertaintyParams);
     }
 
@@ -420,6 +421,8 @@ void AlembicExporter::addSfMSingleCamera(const sfmData::SfMData& sfmData, const 
     const std::string name = fs::path(view.getImage().getImagePath()).stem().string();
     const sfmData::CameraPose* pose =
       ((flagsPart & ESfMData::EXTRINSICS) && sfmData.existsPose(view)) ? sfmData.getPoses().at(view.getPoseId()).get() : nullptr;
+    const sfmData::PoseUncertainty* uncertainty =
+      ((flagsPart & ESfMData::EXTRINSICS) && sfmData.existsPoseUncertainty(view)) ? &sfmData.getPosesUncertainty().at(view.getPoseId()) : nullptr;
     const std::shared_ptr<camera::IntrinsicBase> intrinsic =
       (flagsPart & ESfMData::INTRINSICS) ? sfmData.getIntrinsicSharedPtr(view.getIntrinsicId()) : nullptr;
 
@@ -435,9 +438,9 @@ void AlembicExporter::addSfMSingleCamera(const sfmData::SfMData& sfmData, const 
     }
 
     if (sfmData.isPoseAndIntrinsicDefined(view) && (flagsPart & ESfMData::EXTRINSICS))
-        _dataImpl->addCamera(name, view, pose, intrinsic, nullptr, group.get(), &_dataImpl->_mvgCameras);
+        _dataImpl->addCamera(name, view, pose, intrinsic, uncertainty, group.get(), &_dataImpl->_mvgCameras);
     else
-        _dataImpl->addCamera(name, view, pose, intrinsic, nullptr, group.get(), &_dataImpl->_mvgCamerasUndefined);
+        _dataImpl->addCamera(name, view, pose, intrinsic, uncertainty, group.get(), &_dataImpl->_mvgCamerasUndefined);
 }
 
 void AlembicExporter::addSfMCameraRig(const sfmData::SfMData& sfmData, IndexT rigId, const std::vector<IndexT>& viewIds, ESfMData flagsPart)
@@ -714,7 +717,7 @@ void AlembicExporter::addCamera(const std::string& name,
                                 const sfmData::View& view,
                                 const sfmData::CameraPose* pose,
                                 std::shared_ptr<camera::IntrinsicBase> intrinsic,
-                                const Vec6* uncertainty,
+                                const sfmData::PoseUncertainty* uncertainty,
                                 const sfmData::ImageGroup * imageGroup)
 {
     _dataImpl->addCamera(name, view, pose, intrinsic, uncertainty, imageGroup);
@@ -762,7 +765,8 @@ void AlembicExporter::addCameraKeyframe(const geometry::Pose3& pose,
                                         const camera::Pinhole* cam,
                                         const std::string& imagePath,
                                         IndexT viewId,
-                                        IndexT intrinsicId)
+                                        IndexT intrinsicId,
+                                        const sfmData::PoseUncertainty* uncertainty)
 {
     Eigen::Matrix4d M = Eigen::Matrix4d::Identity();
     M(1, 1) = -1;
